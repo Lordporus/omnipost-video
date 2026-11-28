@@ -94,14 +94,16 @@ def test_login_portal_start_dispatches_telegram_notify_when_requested(tmp_path: 
 
 
 def test_cli_help_lists_categories_and_processes(capsys):
-    rc = cli.main([])
-    assert rc == 0
+    import pytest
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main(["--help"])
+    assert exc_info.value.code == 0
     out = capsys.readouterr().out
     assert "Setup & Health:" in out
     assert "Browser & Sessions:" in out
     assert "Video Pipeline:" in out
     assert "Processes:" in out
-    assert "omnipost browser open" in out
+    assert "browser open" in out
 
 
 def test_browser_ensure_chrome_restarts_hidden_window_when_force_visible(tmp_path: Path):

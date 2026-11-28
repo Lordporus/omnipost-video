@@ -44,7 +44,12 @@
 - Browser durability in `scripts/browser.py` (`--password-store=basic` on Linux/Docker, Windows `SW_SHOWNORMAL` GUI launch, `graceful_close()` SQLite cookie flush)
 - Profile snapshot backup/restore (`scripts/profile_backup.py`) + 24h passive session keep-alive & re-login Telegram alert in `scripts/video_watcher.py`
 
-### Phase 8: Polished Installable CLI (`omnipost`), Guaranteed-Visible Browser & Verification — **IN PROGRESS**
+### Phase 8: Polished Installable CLI (`omnipost`), Guaranteed-Visible Browser & Verification — **COMPLETE**
 - Installable `pyproject.toml` + `scripts/cli.py` (`omnipost --help` with categorized commands & process-launch descriptions)
 - Windows `ShellExecuteW` visible Chrome launch + hidden-window recovery in `scripts/browser.py` & `scripts/open_browser.py`
 - Live verification via Win32 `MainWindowHandle`, CDP `/json/list`, `chrome-devtools` MCP, and `pytest`
+
+### Phase 9: Open-Source Packaging, Interactive `omnipost>` CLI Shell & Desktop-Visible Browser — **COMPLETE**
+- Zero-friction 1-line installers (`install.ps1`, `install.sh`) and portable ZIP-extract wrappers (`omnipost.bat`, `omnipost.sh`)
+- Persistent interactive `omnipost>` REPL shell with ASCII banner, live status dashboard, numbered shortcuts, and 1-liner subcommands (`scripts/cli.py`)
+- Updated `README.md` with 1-line GitHub install & ZIP quickstart

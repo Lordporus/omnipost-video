@@ -1,13 +1,16 @@
 #!/usr/bin/env python
 """OmniPost Video — Unified Open-Source CLI (`omnipost`).
 
-Provides categorized commands with explicit descriptions and process-launch
-visibility so operators always know what will run.
+Supports both:
+  1. Interactive persistent shell (`omnipost` with no args -> `omnipost> ` REPL)
+  2. Direct 1-line subcommands (`omnipost browser open`, `omnipost run --now`, etc.)
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
+import shlex
 import sys
 from pathlib import Path
 
@@ -20,45 +23,56 @@ if str(ROOT / "scripts") not in sys.path:
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
-TOP_HELP = """\
-OmniPost Video CLI (`omnipost`) — 6-Platform Affiliate Video Syndication Engine
+BANNER = r"""
+   ___                  _ ____           _    __     ___     _
+  / _ \ _ __ ___  _ __ (_)  _ \ ___  ___| |_  \ \   / (_) __| | ___  ___
+ | | | | '_ ` _ \| '_ \| | |_) / _ \/ __| __|  \ \ / /| |/ _` |/ _ \/ _ \
+ | |_| | | | | | | | | | |  __/ (_) \__ \ |_    \ V / | | (_| |  __/ (_) |
+  \___/|_| |_| |_|_| |_|_|_|   \___/|___/\__|    \_/  |_|\__,_|\___|\___/
+"""
 
+TOP_HELP = """\
 Setup & Health:
-  omnipost doctor           Check Python, deps, config, Chrome, and dirs
-                            [Processes: none (read-only diagnostics)]
-  omnipost status           Show queued, in-progress, and completed videos
-                            [Processes: none (reads state.json)]
-  omnipost schedule         Show today's 3x/day jittered posting slots
-                            [Processes: none (reads/writes drafts/*.json)]
+  [1] doctor               Check Python, deps, config, Chrome, and dirs
+                           [Processes: none (read-only diagnostics)]
+  [2] status               Show queued, in-progress, and completed videos
+                           [Processes: none (reads state.json)]
+  [3] schedule             Show today's 3x/day jittered posting slots
+                           [Processes: none (reads/writes drafts/*.json)]
 
 Browser & Sessions:
-  omnipost browser open     Open visible Chrome (local) or 30m HTTPS portal (VPS)
-                            [Processes: Local=chrome.exe :9444 | VPS=Xvfb, chromium, x11vnc, websockify, cloudflared]
-  omnipost browser check    Verify all 5 logins & snapshot cookie backup
-                            [Processes: connects to CDP :9444, writes chrome-profile.backup/]
-  omnipost browser backup   Snapshot Cookies & Local Storage to backup dir
-                            [Processes: none (local file copy)]
-  omnipost browser restore  Restore Cookies & Local Storage from backup
-                            [Processes: none (local file copy)]
-  omnipost browser close    Gracefully flush cookies & close CDP browser
-                            [Processes: sends CDP Browser.close to :9444]
-  omnipost portal start     Start 30m password-protected VPS HTTPS login portal
-                            [Processes: x11vnc, websockify, cloudflared, _watchdog]
-  omnipost portal status    Show active VPS HTTPS portal URL & expiry
-                            [Processes: none (reads .login_portal.json)]
-  omnipost portal stop      Stop VPS HTTPS tunnel (keeps Chrome & cookies running)
-                            [Processes: stops cloudflared, websockify, x11vnc, _watchdog]
+  [4] browser open         Open visible Chrome (local) or 30m HTTPS portal (VPS)
+                           [Processes: Local=chrome.exe :9444 | VPS=Xvfb, chromium, x11vnc, websockify, cloudflared]
+  [5] browser check        Verify all 5 logins & snapshot cookie backup
+                           [Processes: connects to CDP :9444, writes chrome-profile.backup/]
+      browser backup       Snapshot Cookies & Local Storage to backup dir
+      browser restore      Restore Cookies & Local Storage from backup
+      browser close        Gracefully flush cookies & close CDP browser
+      portal start         Start 30m password-protected VPS HTTPS login portal
+      portal status        Show active VPS HTTPS portal URL & expiry
+      portal stop          Stop VPS HTTPS tunnel (keeps Chrome & cookies running)
 
 Video Pipeline:
-  omnipost scan             Sync Google Drive Batch Drop & enqueue new .mp4s
-                            [Processes: Drive API sync + updates state.json]
-  omnipost run [--now]      Run one scheduled slot (or force immediate post)
-                            [Processes: publish_worker.py subprocesses + CDP :9444]
-  omnipost watch            Start 24/7 watcher daemon (Drive, 3x/day, 24h keepalive)
-                            [Processes: continuous video_watcher daemon + publish_worker.py]
-
-Run `omnipost <command> --help` for command flags and exact process details.
+  [6] scan                 Sync Google Drive Batch Drop & enqueue new .mp4s
+                           [Processes: Drive API sync + updates state.json]
+  [7] run --now            Run one immediate publish across enabled platforms
+                           [Processes: publish_worker.py subprocesses + CDP :9444]
+  [8] watch                Start 24/7 watcher daemon (Drive, 3x/day, 24h keepalive)
+                           [Processes: continuous video_watcher daemon + publish_worker.py]
+  [9] help / [0] exit      Show commands or exit interactive shell
 """
+
+SHORTCUT_MAP: dict[str, list[str]] = {
+    "1": ["doctor"],
+    "2": ["status"],
+    "3": ["schedule"],
+    "4": ["browser", "open"],
+    "5": ["browser", "check"],
+    "6": ["scan"],
+    "7": ["run", "--now"],
+    "8": ["watch"],
+    "9": ["help"],
+}
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -162,7 +176,64 @@ def _build_parser() -> argparse.ArgumentParser:
     return ap
 
 
-def main(argv: list[str] | None = None) -> int:
+def _live_status_line() -> str:
+    try:
+        from scripts import browser, ledger, open_browser, settings
+
+        env_label = "VPS/Linux" if open_browser.is_vps_environment() else "Local Desktop"
+        cdp_state = "UP" if browser.alive() else "OFF"
+        cfg = settings.load()
+        plats = settings.get_enabled_video_platforms(cfg)
+        st = ledger.load_state()
+        queued = sum(1 for v in st.get("videos", []) if isinstance(v, dict) and v.get("status") in ("queued", "partial_failed"))
+        return f"Mode: {env_label} | CDP :9444: {cdp_state} | Platforms: {len(plats)} | Queued: {queued}"
+    except Exception:
+        return "Mode: Ready | Type 'help' or a number [1-8] to run"
+
+
+def run_interactive_shell() -> int:
+    """Persistent traditional CLI shell (`omnipost> `) that stays open across commands."""
+    print(BANNER)
+    print(f"  {_live_status_line()}")
+    print("-" * 76)
+    print(TOP_HELP)
+
+    while True:
+        try:
+            raw = input("omnipost> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print("\nExiting OmniPost CLI.")
+            return 0
+
+        if not raw:
+            continue
+        low = raw.lower()
+        if low in ("0", "exit", "quit", "q"):
+            print("Goodbye.")
+            return 0
+        if low in ("9", "help", "?"):
+            print(f"\n  {_live_status_line()}\n")
+            print(TOP_HELP)
+            continue
+        if low in ("clear", "cls"):
+            os.system("cls" if os.name == "nt" else "clear")
+            print(BANNER)
+            continue
+
+        tokens = SHORTCUT_MAP.get(low) or shlex.split(raw, posix=(os.name != "nt"))
+        if tokens == ["help"]:
+            print(TOP_HELP)
+            continue
+        try:
+            _dispatch(tokens)
+        except SystemExit:
+            pass
+        except Exception as exc:
+            print(f"[ERROR] {exc}", file=sys.stderr)
+        print()
+
+
+def _dispatch(argv: list[str]) -> int:
     ap = _build_parser()
     args = ap.parse_args(argv)
     if not args.command:
@@ -176,7 +247,7 @@ def main(argv: list[str] | None = None) -> int:
             d_args.append("--live")
         if args.json:
             d_args.append("--json")
-        return doctor.main(d_args) if "argv" in doctor.main.__code__.co_varnames else _invoke_with_argv(doctor.main, d_args)
+        return _invoke_with_argv(doctor.main, d_args)
 
     if args.command == "status":
         from scripts import video_watcher
@@ -247,6 +318,13 @@ def main(argv: list[str] | None = None) -> int:
         return _invoke_with_argv(video_watcher.main, w_args)
 
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    effective = list(sys.argv[1:] if argv is None else argv)
+    if not effective:
+        return run_interactive_shell()
+    return _dispatch(effective)
 
 
 def _invoke_with_argv(fn, args: list[str]) -> int:

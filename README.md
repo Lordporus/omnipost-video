@@ -29,6 +29,27 @@ Social scheduling SaaS tools and paid X/Meta API tiers add recurring monthly cos
 
 **Prerequisites:** Python 3.10+, Google Chrome or Chromium, and pre-formatted vertical 9:16 `.mp4` videos (under 60s, no `ffmpeg` re-encoding).
 
+### Option A: 1-Line Install (Windows / Linux VPS / AI Agents)
+```powershell
+# Windows (PowerShell)
+irm https://raw.githubusercontent.com/Lordporus/omnipost-video/main/install.ps1 | iex
+```
+```bash
+# Linux VPS / macOS
+curl -fsSL https://raw.githubusercontent.com/Lordporus/omnipost-video/main/install.sh | bash
+```
+Or install directly via `pip`:
+```bash
+pip install git+https://github.com/Lordporus/omnipost-video.git
+```
+
+### Option B: Download GitHub ZIP & Run Immediately
+Extract the ZIP anywhere, open a terminal in the folder, and run:
+- **Windows:** `.\omnipost.bat` (interactive `omnipost>` shell) or `.\omnipost.bat --help`
+- **Linux / macOS:** `./omnipost.sh` (interactive `omnipost>` shell) or `./omnipost.sh --help`
+
+Running `omnipost` with no arguments opens the persistent **`omnipost>`** interactive CLI shell with live status, categorized commands, and exact background process visibility.
+
 ```bash
 git clone https://github.com/Lordporus/omnipost-video.git
 cd omnipost-video
