@@ -29,6 +29,13 @@ STEALTH_JS = r"""
   try {
     Object.defineProperty(navigator, 'webdriver', { get: () => false, configurable: true });
   } catch (e) {}
+  try {
+    window.addEventListener('beforeunload', (e) => {
+      e.stopImmediatePropagation();
+      delete e['returnValue'];
+    }, true);
+    Object.defineProperty(window, 'onbeforeunload', { get: () => null, set: () => {}, configurable: true });
+  } catch (e) {}
   window.chrome = window.chrome || { runtime: {} };
 })()
 """

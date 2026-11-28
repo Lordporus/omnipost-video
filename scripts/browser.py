@@ -362,6 +362,16 @@ class Session:
         while True:
             raw = await asyncio.wait_for(self.ws.recv(), timeout=60)
             msg = json.loads(raw)
+            if msg.get("method") == "Page.javascriptDialogOpening":
+                self._id += 1
+                await self.ws.send(
+                    json.dumps({
+                        "id": self._id,
+                        "method": "Page.handleJavaScriptDialog",
+                        "params": {"accept": True},
+                    })
+                )
+                continue
             if msg.get("id") == mid:
                 if "error" in msg:
                     raise CDPError(f"{method}: {msg['error']}")

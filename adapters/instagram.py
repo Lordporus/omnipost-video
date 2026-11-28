@@ -30,6 +30,13 @@ STEALTH_JS = r"""
   try {
     Object.defineProperty(navigator, 'webdriver', { get: () => false, configurable: true });
   } catch (e) {}
+  try {
+    window.addEventListener('beforeunload', (e) => {
+      e.stopImmediatePropagation();
+      delete e['returnValue'];
+    }, true);
+    Object.defineProperty(window, 'onbeforeunload', { get: () => null, set: () => {}, configurable: true });
+  } catch (e) {}
   window.chrome = window.chrome || { runtime: {} };
 })()
 """
@@ -61,12 +68,12 @@ OPEN_CREATE_JS = r"""
   if (fileIn) return JSON.stringify({ status: 'dialog_open' });
 
   const candidates = [
-    document.querySelector('svg[aria-label*="New post" i]')?.closest('a, div[role="button"], button, span[role="button"]'),
-    document.querySelector('svg[aria-label*="Create" i]')?.closest('a, div[role="button"], button, span[role="button"]'),
-    [...document.querySelectorAll('a, div[role="button"], button, span')].find(el => {
-      const txt = (el.innerText || '').trim().toLowerCase();
+    document.querySelector('svg[aria-label*="New post" i]')?.closest('a, div[role="button"], button, [tabindex="0"]'),
+    document.querySelector('svg[aria-label*="Create" i]')?.closest('a, div[role="button"], button, [tabindex="0"]'),
+    [...document.querySelectorAll('a, div[role="button"], button, [tabindex="0"]')].find(el => {
+      const txt = (el.textContent || '').trim().toLowerCase();
       return txt === 'create' || txt === 'create new' || txt === 'new post';
-    })?.closest('a, div[role="button"], button, span[role="button"]')
+    })
   ].filter(Boolean);
 
   if (candidates.length > 0) {
