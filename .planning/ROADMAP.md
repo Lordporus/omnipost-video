@@ -26,9 +26,15 @@
 - Complete Client Handover Checklist in `README.md` (account types, Dailymotion API keys, Telegram BotFather + `chat_id`, Google Drive Service Account, 3x/day jitter + max-3-retries + fixed CTA, and `login_portal.py`)
 - Local sample 9:16 `.mp4` dry-run verification + `pytest` gate + GitHub & Monday.com sync
 
-### Phase 5: Bug Fixes, Batch Drop Wiring, Live Smoke Test & VPS Go-Live — **IN PROGRESS**
+### Phase 5: Bug Fixes, Batch Drop Wiring, Live Smoke Test & VPS Go-Live — **COMPLETE (Code)**
 - Fix `adapters/facebook.py` Page switcher (`SWITCH_PAGE_JS` opens profile menu before selecting `page_name`)
 - Harden `adapters/youtube_studio.py` title/description input with CDP `Input.insertText` fallback
 - Add Google Drive duplicate filename collision guard (`file_id[:6]_` prefix) in `scripts/video_watcher.py`
 - Detect Docker `state.json`/`.env` directory bind-mount mistakes in `scripts/doctor.py`
-- Remaining user steps: IG Creator + FB Page setup, `.env` keys + Google Drive Service Account, 1-video live smoke test, Linux VPS `docker compose up -d --build` + `login_portal.py start`
+
+### Phase 6: Scheduled Runtime Hardening & Pre-Flight UAT — **COMPLETE (Code)**
+- Fix Instagram `CHECK_SESSION_JS` logged-out `/popular/` false-positive (`adapters/instagram.py`)
+- Guard `cleanup_completed_video()` against archiving/deleting non-terminal videos (`scripts/video_watcher.py`)
+- Add auth fast-fail + progressive retry backoff, cross-process `_watcher_lock()`, Drive `nextPageToken` pagination & `poll_interval_seconds` throttling (`scripts/video_watcher.py`)
+- Escape single quotes in Windows PowerShell toast notifications (`scripts/notify.py`)
+- Next (User UAT): Sign into visible Chrome `9444`, run `login_setup.py --check`, drop 1 sample `.mp4` for live smoke test, then deploy to Linux VPS

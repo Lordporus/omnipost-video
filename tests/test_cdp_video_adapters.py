@@ -250,3 +250,26 @@ def test_youtube_studio_uses_cdp_insert_text_fallback_when_lengths_zero(tmp_path
     assert res.success is True
     insert_calls = [c for c in fake_page.send.await_args_list if c.args and c.args[0] == "Input.insertText"]
     assert len(insert_calls) == 2
+
+
+def test_instagram_check_session_rejects_popular_logged_out_link():
+    from adapters.instagram import CHECK_SESSION_JS
+
+    assert "'popular'" in CHECK_SESSION_JS
+    assert 'a[href*="/accounts/login"]' in CHECK_SESSION_JS
+
+    adapter = InstagramAdapter(port=9444)
+
+    async def fake_eval(_expr: str):
+        return json.dumps({"logged_in": False, "handle": None, "url": "https://www.instagram.com/"})
+
+    fake_page = _make_fake_page(fake_eval)
+    with patch("scripts.browser.ensure_chrome", return_value=True), patch(
+        "scripts.browser.settle_page", new=AsyncMock(return_value=None)
+    ), patch("asyncio.sleep", new=AsyncMock(return_value=None)), patch.object(
+        adapter, "_open_stealth", new=AsyncMock(return_value=fake_page)
+    ):
+        res = adapter.check_session()
+
+    assert res["ok"] is False
+    assert res["handle"] is None

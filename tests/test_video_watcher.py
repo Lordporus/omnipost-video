@@ -286,3 +286,93 @@ def test_doctor_detects_docker_directory_bind_mount_mistake(tmp_path: Path):
         status, msg = doctor.check_dirs()
     assert status == doctor.BAD
     assert "directory" in msg
+
+
+def test_cleanup_completed_video_defers_when_platform_non_terminal(tmp_path: Path):
+    cfg = _make_cfg(tmp_path, post_action="archive")
+    incoming = Path(cfg["watcher"]["local_dir"])
+    incoming.mkdir(parents=True)
+    mp4 = incoming / "pending_retry.mp4"
+    mp4.write_bytes(b"video-bytes")
+    state_file = tmp_path / "state.json"
+
+    entry = {
+        "video_id": "v_pend",
+        "local_path": str(mp4),
+        "platforms": {
+            "x": {"status": ledger.STATUS_PUBLISHED_VERIFIED},
+            "threads": {"status": ledger.STATUS_FAILED, "retries": 1},
+            "dailymotion": {"status": ledger.STATUS_PUBLISHED_VERIFIED},
+        },
+    }
+    res = video_watcher.cleanup_completed_video(entry, cfg=cfg, state_path=state_file)
+    assert res == "deferred:pending_retry"
+    assert mp4.exists()
+
+
+def test_process_video_fails_fast_on_auth_error_without_burning_retries(tmp_path: Path):
+    cfg = _make_cfg(tmp_path, post_action="archive")
+    incoming = Path(cfg["watcher"]["local_dir"])
+    incoming.mkdir(parents=True)
+    state_file = tmp_path / "state.json"
+
+    mp4 = incoming / "auth_fail.mp4"
+    mp4.write_bytes(b"video-bytes")
+    video_watcher.scan_local_videos(cfg=cfg, state_path=state_file)
+    entry = ledger.load_state(state_file)["videos"][0]
+
+    adapters = [_DummyAdapter("x", 280)]
+    with patch("scripts.settings.get_active_adapters", return_value=adapters), patch(
+        "scripts.video_watcher._dispatch_worker",
+        return_value=PublishResult(platform="x", success=False, error="Not logged in to X"),
+    ) as mock_worker, patch("scripts.notify.notify_publish"):
+        res = video_watcher.process_video(
+            entry,
+            slot_label="10:00",
+            cfg=cfg,
+            state_path=state_file,
+            retry_delay_seconds=0,
+        )
+
+    assert mock_worker.call_count == 1
+    assert res["platforms"]["x"]["retries"] == 1
+    assert res["post_action"] == "deferred:pending_retry"
+    assert mp4.exists()
+
+
+def test_sync_google_drive_paginates_next_page_token(tmp_path: Path):
+    cfg = _make_cfg(tmp_path)
+    cfg["watcher"]["google_drive"]["enabled"] = True
+    cfg["watcher"]["google_drive"]["folder_id"] = "folder123"
+    cfg["watcher"]["google_drive"]["download_dir"] = cfg["watcher"]["local_dir"]
+    state_file = tmp_path / "state.json"
+
+    mock_service = MagicMock()
+    mock_service.files.return_value.list.return_value.execute.side_effect = [
+        {"files": [{"id": "drv_p1", "name": "p1.mp4"}], "nextPageToken": "tok2"},
+        {"files": [{"id": "drv_p2", "name": "p2.mp4"}]},
+    ]
+
+    def fake_download(_svc, _fid, dest_path: Path):
+        dest_path.parent.mkdir(parents=True, exist_ok=True)
+        dest_path.write_bytes(b"mp4")
+        return dest_path
+
+    with patch("scripts.video_watcher._build_gdrive_service", return_value=mock_service), patch(
+        "scripts.video_watcher._download_drive_file", side_effect=fake_download
+    ):
+        downloaded = video_watcher.sync_google_drive(cfg=cfg, state_path=state_file)
+
+    assert downloaded == {"p1.mp4": "drv_p1", "p2.mp4": "drv_p2"}
+
+
+def test_notify_send_notification_escapes_single_quotes_on_win32():
+    from scripts import notify
+
+    with patch.object(notify.sys, "platform", "win32"), patch("scripts.notify.subprocess.run") as mock_run:
+        notify.send_notification("It's live", "Video 'clip.mp4' failed")
+
+    cmd_args = mock_run.call_args.args[0]
+    ps_script = cmd_args[-1]
+    assert "It''s live" in ps_script
+    assert "Video ''clip.mp4'' failed" in ps_script

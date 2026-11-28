@@ -18,6 +18,7 @@ CLI:
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 import hashlib
 import io
 import json
@@ -30,7 +31,7 @@ import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -380,17 +381,26 @@ def sync_google_drive(
     }
 
     query = f"'{folder_id}' in parents and trashed = false"
+    files: list[dict[str, Any]] = []
+    page_token: str | None = None
     try:
-        resp = service.files().list(
-            q=query,
-            fields="files(id, name, mimeType, size)",
-            pageSize=100,
-        ).execute()
+        while True:
+            req_kwargs: dict[str, Any] = {
+                "q": query,
+                "fields": "nextPageToken, files(id, name, mimeType, size)",
+                "pageSize": 100,
+            }
+            if page_token:
+                req_kwargs["pageToken"] = page_token
+            resp = service.files().list(**req_kwargs).execute()
+            files.extend(resp.get("files", []))
+            page_token = resp.get("nextPageToken")
+            if not page_token:
+                break
     except Exception as exc:
         print(f"[GDRIVE] Folder list failed: {exc}", file=sys.stderr)
         return {}
 
-    files = resp.get("files", [])
     by_name = {f.get("name"): f for f in files if f.get("name")}
     exts = tuple(str(e).lower() for e in (wcfg.get("extensions") or [".mp4"]))
     downloaded: dict[str, str] = {}
@@ -420,7 +430,7 @@ def sync_google_drive(
             for sidecar_ext in (".json", ".txt"):
                 sc_name = f"{stem}{sidecar_ext}"
                 if sc_name in by_name:
-                    _download_drive_file(service, by_name[sc_name]["id"], download_dir / sc_name)
+                    _download_drive_file(service, by_name[sc_name]["id"], dest.with_suffix(sidecar_ext))
         except Exception as exc:
             print(f"[GDRIVE] Download failed for {name}: {exc}", file=sys.stderr)
 
@@ -452,11 +462,16 @@ def prune_old_archives(cfg: dict[str, Any] | None = None, now_ts: float | None =
     return removed
 
 
-def scan_all(cfg: dict[str, Any] | None = None, state_path: Path | None = None) -> list[dict[str, Any]]:
+def scan_all(
+    cfg: dict[str, Any] | None = None,
+    state_path: Path | None = None,
+    *,
+    sync_drive: bool = True,
+) -> list[dict[str, Any]]:
     """Run archive pruning, Google Drive sync (if enabled), and local folder scan."""
     c = cfg or settings.load()
     prune_old_archives(cfg=c)
-    drive_map = sync_google_drive(cfg=c, state_path=state_path)
+    drive_map = sync_google_drive(cfg=c, state_path=state_path) if sync_drive else {}
     return scan_local_videos(cfg=c, state_path=state_path, source_map=drive_map)
 
 
@@ -522,9 +537,18 @@ def cleanup_completed_video(
     video_entry: dict[str, Any],
     cfg: dict[str, Any] | None = None,
     state_path: Path | None = None,
+    target_platforms: list[str] | None = None,
 ) -> str:
     """Archive or delete the local .mp4 (and sidecars) once all platforms are terminal."""
     c = cfg or settings.load()
+    plat_map = video_entry.get("platforms") or {}
+    check_platforms = target_platforms if target_platforms is not None else settings.get_enabled_video_platforms(c)
+    if check_platforms and any(
+        (plat_map.get(p) or {}).get("status") not in ledger.TERMINAL_PLATFORM_STATUSES
+        for p in check_platforms
+    ):
+        return "deferred:pending_retry"
+
     wcfg = c.get("watcher") or {}
     action = str(wcfg.get("post_action") or "archive").lower()
     src = Path(video_entry.get("local_path") or "")
@@ -605,6 +629,7 @@ def process_video(
         }
 
     # Loop until every targeted platform reaches a terminal state (success or skipped after max_retries)
+    attempt_round = 0
     while True:
         st = ledger.load_state(state_path)
         current = ledger.find_video_entry(st, video_id=vid)
@@ -620,7 +645,9 @@ def process_video(
         if not actionable:
             break
 
+        attempt_round += 1
         had_retryable_failure = False
+        had_auth_failure = False
         for plat in actionable:
             adapter = adapter_map.get(plat)
             if adapter is None:
@@ -678,13 +705,18 @@ def process_video(
                 path=state_path,
             )
             rec = (updated.get("platforms") or {}).get(plat) or {}
-            if rec.get("status") == ledger.STATUS_FAILED:
+            err_lower = str(res.error or "").lower()
+            if not res.success and any(
+                tok in err_lower for tok in ("not logged in", "session expired", "no active x session", "login required")
+            ):
+                had_auth_failure = True
+            elif rec.get("status") == ledger.STATUS_FAILED:
                 had_retryable_failure = True
 
         # Re-check whether any failed platforms remain retryable
         st_after = ledger.load_state(state_path)
         entry_after = ledger.find_video_entry(st_after, video_id=vid)
-        if not entry_after:
+        if not entry_after or had_auth_failure:
             break
         remaining = ledger.get_actionable_platforms(
             entry_after,
@@ -694,7 +726,7 @@ def process_video(
         if not remaining:
             break
         if had_retryable_failure and retry_delay_seconds > 0:
-            time.sleep(retry_delay_seconds)
+            time.sleep(retry_delay_seconds * attempt_round)
 
     final_state = ledger.load_state(state_path)
     final_entry = ledger.find_video_entry(final_state, video_id=vid) or video_entry
@@ -720,7 +752,12 @@ def process_video(
     except Exception as exc:
         print(f"[NOTIFY] Alert dispatch failed: {exc}", file=sys.stderr)
 
-    action_taken = cleanup_completed_video(final_entry, cfg=c, state_path=state_path)
+    action_taken = cleanup_completed_video(
+        final_entry,
+        cfg=c,
+        state_path=state_path,
+        target_platforms=target_platforms,
+    )
     return {
         "video_id": vid,
         "filename": final_entry.get("filename"),
@@ -730,40 +767,85 @@ def process_video(
     }
 
 
+@contextmanager
+def _watcher_lock(state_path: Path | None = None, timeout: float = 2.0) -> Iterator[bool]:
+    """Cross-process non-blocking/short-wait lock preventing concurrent watcher runs."""
+    target = (state_path or ledger.STATE_PATH).with_suffix(".watcher.lock")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(str(target), os.O_CREAT | os.O_RDWR, 0o666)
+    locked = False
+    deadline = time.monotonic() + timeout
+    try:
+        while True:
+            try:
+                if os.name == "nt":
+                    import msvcrt
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                locked = True
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    break
+                time.sleep(0.1)
+        yield locked
+    finally:
+        if locked:
+            try:
+                if os.name == "nt":
+                    import msvcrt
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+            except OSError:
+                pass
+        os.close(fd)
+
+
 def run_once(
     *,
     now_override: bool = False,
     dry_run: bool = False,
+    sync_drive: bool = True,
     cfg: dict[str, Any] | None = None,
     state_path: Path | None = None,
 ) -> dict[str, Any]:
     """Scan local + Drive, then publish one video if a slot is due (or ``--now``)."""
-    c = cfg or settings.load()
-    newly_queued = scan_all(cfg=c, state_path=state_path)
+    with _watcher_lock(state_path) as acquired:
+        if not acquired:
+            return {"status": "locked_busy", "newly_queued": 0}
 
-    due_slot = None if now_override else due.next_due_slot(cfg=c)
-    if not now_override and not due_slot:
-        return {"status": "idle", "newly_queued": len(newly_queued)}
+        c = cfg or settings.load()
+        newly_queued = scan_all(cfg=c, state_path=state_path, sync_drive=sync_drive)
 
-    st = ledger.load_state(state_path)
-    target_platforms = settings.get_enabled_video_platforms(c)
-    max_retries = int((c.get("publish") or {}).get("max_retries", 3) or 3)
-    next_video = ledger.get_next_queued_video(st, target_platforms=target_platforms, max_retries=max_retries)
-    if not next_video:
-        return {"status": "queue_empty", "newly_queued": len(newly_queued), "slot": due_slot}
+        due_slot = None if now_override else due.next_due_slot(cfg=c)
+        if not now_override and not due_slot:
+            return {"status": "idle", "newly_queued": len(newly_queued)}
 
-    slot_label = due_slot["slot"] if due_slot else "manual-now"
-    result = process_video(
-        next_video,
-        slot_label=slot_label,
-        cfg=c,
-        state_path=state_path,
-        dry_run=dry_run,
-    )
-    if due_slot and not dry_run:
-        due.mark_slot_completed(due_slot["date"], due_slot["slot"], video_id=next_video["video_id"])
+        st = ledger.load_state(state_path)
+        target_platforms = settings.get_enabled_video_platforms(c)
+        max_retries = int((c.get("publish") or {}).get("max_retries", 3) or 3)
+        next_video = ledger.get_next_queued_video(st, target_platforms=target_platforms, max_retries=max_retries)
+        if not next_video:
+            return {"status": "queue_empty", "newly_queued": len(newly_queued), "slot": due_slot}
 
-    return {"status": "processed", "newly_queued": len(newly_queued), "result": result}
+        slot_label = due_slot["slot"] if due_slot else "manual-now"
+        result = process_video(
+            next_video,
+            slot_label=slot_label,
+            cfg=c,
+            state_path=state_path,
+            dry_run=dry_run,
+        )
+        if due_slot and not dry_run:
+            due.mark_slot_completed(due_slot["date"], due_slot["slot"], video_id=next_video["video_id"])
+
+        return {"status": "processed", "newly_queued": len(newly_queued), "result": result}
 
 
 def main() -> int:
@@ -806,10 +888,16 @@ def main() -> int:
         return 0
 
     interval = args.interval or int((cfg.get("watcher") or {}).get("poll_interval_seconds", 30) or 30)
+    drive_interval = int((((cfg.get("watcher") or {}).get("google_drive") or {}).get("poll_interval_seconds", 60)) or 60)
+    last_drive_sync = 0.0
     print(f"[WATCHER] OmniPost Video watcher started (poll every {interval}s).")
     while True:
         try:
-            out = run_once(dry_run=args.dry_run, cfg=cfg)
+            now_m = time.monotonic()
+            should_sync_drive = (now_m - last_drive_sync) >= drive_interval
+            if should_sync_drive:
+                last_drive_sync = now_m
+            out = run_once(dry_run=args.dry_run, sync_drive=should_sync_drive, cfg=cfg)
             if out.get("status") != "idle" or out.get("newly_queued"):
                 print(f"[WATCHER] {json.dumps(out, default=str)}")
         except Exception as exc:

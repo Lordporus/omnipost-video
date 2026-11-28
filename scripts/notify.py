@@ -27,12 +27,14 @@ except ImportError:
 def send_notification(title: str, message: str, webhook: bool = False) -> None:
     """Dispatches a Windows PowerShell Toast notification on win32 or logs to console."""
     if sys.platform == "win32":
+        safe_title = str(title).replace("'", "''")
+        safe_message = str(message).replace("'", "''")
         ps_cmd = f"""
         [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null
         $template = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)
         $textNodes = $template.GetElementsByTagName('text')
-        $textNodes.Item(0).AppendChild($template.CreateTextNode('{title}')) > $null
-        $textNodes.Item(1).AppendChild($template.CreateTextNode('{message}')) > $null
+        $textNodes.Item(0).AppendChild($template.CreateTextNode('{safe_title}')) > $null
+        $textNodes.Item(1).AppendChild($template.CreateTextNode('{safe_message}')) > $null
         $toast = [Windows.UI.Notifications.ToastNotification]::new($template)
         [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('OmniPost Video').Show($toast)
         """

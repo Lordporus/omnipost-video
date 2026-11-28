@@ -37,18 +37,20 @@ STEALTH_JS = r"""
 CHECK_SESSION_JS = r"""
 (() => {
   const loginInput = document.querySelector('input[name="username"]');
+  const loginBtn = document.querySelector('a[href*="/accounts/login"]');
   const createIcon = document.querySelector('svg[aria-label*="New post" i], svg[aria-label*="Create" i], a[href*="/create/"]');
-  const nav = document.querySelector('nav');
+  const authedNav = document.querySelector('a[href="/direct/inbox/"], svg[aria-label*="Direct" i], svg[aria-label*="Messages" i]');
+  const reserved = new Set(['explore', 'reels', 'direct', 'accounts', 'stories', 'p', 'popular', 'about', 'legal', 'privacy', 'terms', 'directory', 'lite', 'web']);
   let handle = null;
   for (const a of document.querySelectorAll('a[href]')) {
     const href = a.getAttribute('href') || '';
     const m = href.match(/^\/([A-Za-z0-9._]{2,30})\/$/);
-    if (m && !['explore', 'reels', 'direct', 'accounts', 'stories', 'p'].includes(m[1].toLowerCase())) {
+    if (m && !reserved.has(m[1].toLowerCase())) {
       handle = m[1];
       break;
     }
   }
-  const logged_in = !loginInput && (!!createIcon || !!handle || !!nav);
+  const logged_in = !loginInput && !loginBtn && (!!createIcon || !!authedNav || !!handle);
   return JSON.stringify({ logged_in, handle, url: location.href });
 })()
 """
