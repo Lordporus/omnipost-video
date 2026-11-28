@@ -311,18 +311,25 @@ class FacebookAdapter(PlatformAdapter):
                 )
             if foc.get("coords"):
                 await browser.human_move_and_click(page, foc["coords"]["x"], foc["coords"]["y"])
-            await browser.human_type(page, payload.text[: self.capabilities.max_characters])
+            await page.eval("document.execCommand('selectAll', false, null)")
+            await page.send("Input.insertText", text=payload.text[: self.capabilities.max_characters])
             await asyncio.sleep(0.8)
 
-            # 5. Click Publish / Share
+            # 5. Advance Next (Edit -> Settings) if needed, then click Publish / Share
             published_click = False
-            for _ in range(20):
+            for _ in range(30):
                 pub = json.loads(await page.eval(CLICK_PUBLISH_JS) or "{}")
                 if pub.get("status") == "clicked":
                     if pub.get("coords"):
                         await browser.human_move_and_click(page, pub["coords"]["x"], pub["coords"]["y"])
                     published_click = True
                     break
+                nxt = json.loads(await page.eval(CLICK_NEXT_JS) or "{}")
+                if nxt.get("status") == "clicked":
+                    if nxt.get("coords"):
+                        await browser.human_move_and_click(page, nxt["coords"]["x"], nxt["coords"]["y"])
+                    await asyncio.sleep(1.5)
+                    continue
                 await asyncio.sleep(1.0)
 
             if not published_click:

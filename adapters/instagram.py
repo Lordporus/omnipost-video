@@ -63,10 +63,10 @@ OPEN_CREATE_JS = r"""
   const candidates = [
     document.querySelector('svg[aria-label*="New post" i]')?.closest('a, div[role="button"], button, span[role="button"]'),
     document.querySelector('svg[aria-label*="Create" i]')?.closest('a, div[role="button"], button, span[role="button"]'),
-    [...document.querySelectorAll('a, div[role="button"], button')].find(el => {
+    [...document.querySelectorAll('a, div[role="button"], button, span')].find(el => {
       const txt = (el.innerText || '').trim().toLowerCase();
-      return txt === 'create' || txt === 'new post';
-    })
+      return txt === 'create' || txt === 'create new' || txt === 'new post';
+    })?.closest('a, div[role="button"], button, span[role="button"]')
   ].filter(Boolean);
 
   if (candidates.length > 0) {
