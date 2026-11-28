@@ -112,10 +112,69 @@ def alive() -> bool:
         return False
 
 
-def ensure_chrome(wait: float = 25, url: str = "https://x.com/home") -> bool:
+def _has_visible_chrome_window(port: int | None = None) -> bool:
+    """Return True if a Chrome/Edge window for our CDP profile is visible on Windows."""
+    if not sys.platform.startswith("win"):
+        return True
+    p = port or _port()
+    try:
+        out = subprocess.check_output(
+            [
+                "powershell",
+                "-NoProfile",
+                "-Command",
+                (
+                    f"Get-CimInstance Win32_Process -Filter \"name = 'chrome.exe'\" "
+                    f"| Where-Object {{ $_.CommandLine -like '*--remote-debugging-port={p}*' }} "
+                    f"| ForEach-Object {{ (Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue).MainWindowHandle }}"
+                ),
+            ],
+            text=True,
+            timeout=5,
+            stderr=subprocess.DEVNULL,
+        )
+        return any(line.strip().isdigit() and int(line.strip()) != 0 for line in out.splitlines())
+    except Exception:
+        return True
+
+
+def _spawn_visible_windows(chrome: Path, args: list[str]) -> bool:
+    """Launch Chrome via Windows ShellExecuteW so it breaks out of hidden terminal jobs."""
+    try:
+        import ctypes
+        arg_str = subprocess.list2cmdline(args)
+        rc = ctypes.windll.shell32.ShellExecuteW(None, "open", str(chrome), arg_str, None, 1)
+        return int(rc) > 32
+    except Exception:
+        return False
+
+
+def ensure_chrome(wait: float = 25, url: str = "https://x.com/home", *, force_visible: bool = False) -> bool:
     """Return True if the debug port answers, launching the browser if needed."""
     if alive():
-        return True
+        if force_visible and sys.platform.startswith("win") and not _has_visible_chrome_window():
+            graceful_close(timeout=3.0)
+            if alive():
+                try:
+                    subprocess.run(
+                        [
+                            "powershell",
+                            "-NoProfile",
+                            "-Command",
+                            (
+                                f"Get-CimInstance Win32_Process -Filter \"name = 'chrome.exe'\" "
+                                f"| Where-Object {{ $_.CommandLine -like '*--remote-debugging-port={_port()}*' }} "
+                                f"| ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }}"
+                            ),
+                        ],
+                        capture_output=True,
+                        timeout=5,
+                    )
+                    time.sleep(0.5)
+                except Exception:
+                    pass
+        else:
+            return True
     if _is_remote():
         raise CDPError(
             f"remote browser at {_base()} is not reachable; "
@@ -168,16 +227,19 @@ def ensure_chrome(wait: float = 25, url: str = "https://x.com/home") -> bool:
         is_headless = bool(bcfg.get("headless") or os.environ.get("HEADLESS") == "1")
         if is_headless:
             kwargs["creationflags"] = 0x00000008 | 0x00000200
-        else:
+            kwargs["close_fds"] = True
+            subprocess.Popen(flags, **kwargs)
+        elif not _spawn_visible_windows(Path(chrome), flags[1:]):
             si = subprocess.STARTUPINFO()
             si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
             si.wShowWindow = 1  # SW_SHOWNORMAL
             kwargs["startupinfo"] = si
             kwargs["creationflags"] = 0x00000200  # CREATE_NEW_PROCESS_GROUP
-        kwargs["close_fds"] = True
+            kwargs["close_fds"] = True
+            subprocess.Popen(flags, **kwargs)
     else:
         kwargs["start_new_session"] = True
-    subprocess.Popen(flags, **kwargs)
+        subprocess.Popen(flags, **kwargs)
     deadline = time.time() + wait
     while time.time() < deadline:
         if alive():

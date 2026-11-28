@@ -70,13 +70,20 @@ def launch_smart_browser(
         )
         return {"mode": "vps_https_portal", **portal}
 
-    urls = login_setup.open_login_tabs()
+    c = settings.load()
+    enabled = settings.get_enabled_video_platforms(c)
+    urls = [login_setup.CDP_LOGIN_URLS[p] for p in enabled if p in login_setup.CDP_LOGIN_URLS]
+    if urls:
+        browser.ensure_chrome(url=urls[0], force_visible=True)
+        import asyncio
+        asyncio.run(browser.open_tabs(urls))
     return {
         "mode": "local_desktop",
         "cdp_port": browser._port(),
-        "profile_dir": str(settings.profile_dir(settings.load())),
+        "window_visible": browser._has_visible_chrome_window(),
+        "profile_dir": str(settings.profile_dir(c)),
         "opened_login_tabs": urls,
-        "next": "Complete logins in Chrome, then run: python scripts/open_browser.py --check",
+        "next": "Complete logins in Chrome, then run: omnipost browser check",
     }
 
 

@@ -6,17 +6,20 @@ import subprocess
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from scripts import browser, login_portal, open_browser, profile_backup
+from scripts import browser, cli, login_portal, open_browser, profile_backup
 
 
 def test_open_browser_routes_local_and_vps_modes():
-    with patch("scripts.open_browser.login_setup.open_login_tabs", return_value=["https://x.com/i/flow/login"]) as m_tabs, patch(
-        "scripts.open_browser.browser._port", return_value=9444
+    with patch("scripts.open_browser.browser.ensure_chrome", return_value=True) as m_ens, patch(
+        "scripts.open_browser.browser.open_tabs", return_value=None
+    ), patch("scripts.open_browser.browser._port", return_value=9444), patch(
+        "scripts.open_browser.browser._has_visible_chrome_window", return_value=True
     ):
         local_res = open_browser.launch_smart_browser(force_mode="local")
     assert local_res["mode"] == "local_desktop"
     assert local_res["cdp_port"] == 9444
-    m_tabs.assert_called_once()
+    assert local_res["window_visible"] is True
+    assert m_ens.call_args.kwargs["force_visible"] is True
 
     with patch(
         "scripts.open_browser.login_portal.start_portal",
@@ -88,3 +91,33 @@ def test_login_portal_start_dispatches_telegram_notify_when_requested(tmp_path: 
     assert res["https_url"] == "https://abc-test.trycloudflare.com/vnc.html"
     mock_dispatch.assert_called_once()
     assert "abc-test.trycloudflare.com/vnc.html" in mock_dispatch.call_args.kwargs["message"]
+
+
+def test_cli_help_lists_categories_and_processes(capsys):
+    rc = cli.main([])
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "Setup & Health:" in out
+    assert "Browser & Sessions:" in out
+    assert "Video Pipeline:" in out
+    assert "Processes:" in out
+    assert "omnipost browser open" in out
+
+
+def test_browser_ensure_chrome_restarts_hidden_window_when_force_visible(tmp_path: Path):
+    fake_cfg = {
+        "browser": {"port": 9444, "headless": False, "profile_dir": str(tmp_path / "prof")},
+    }
+    with patch("scripts.browser.sys.platform", "win32"), patch(
+        "scripts.browser.alive", side_effect=[True, False, True]
+    ), patch("scripts.browser._has_visible_chrome_window", return_value=False), patch(
+        "scripts.browser.graceful_close", return_value=True
+    ) as m_close, patch("scripts.browser.settings.load", return_value=fake_cfg), patch(
+        "scripts.browser.settings.find_chrome", return_value=Path("C:/Chrome/chrome.exe")
+    ), patch("scripts.browser.settings.profile_dir", return_value=tmp_path / "prof"), patch(
+        "scripts.browser._spawn_visible_windows", return_value=True
+    ) as m_spawn, patch("scripts.browser.time.sleep"), patch("scripts.browser.cleanup_ephemeral_tabs"):
+        assert browser.ensure_chrome(force_visible=True) is True
+
+    m_close.assert_called_once()
+    m_spawn.assert_called_once()
