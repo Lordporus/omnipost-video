@@ -279,7 +279,8 @@ def _dispatch(argv: list[str]) -> int:
             return 0
         if args.browser_action == "close":
             closed = cdp_browser.graceful_close()
-            print(json.dumps({"closed": closed}, indent=2))
+            backup_res = profile_backup.backup_profile() if closed else {"ok": False, "reason": "close_failed"}
+            print(json.dumps({"closed": closed, "profile_backup": backup_res}, indent=2))
             return 0 if closed else 1
 
     if args.command == "portal":

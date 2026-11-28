@@ -89,14 +89,14 @@ def launch_smart_browser(
 
 def check_and_backup() -> dict[str, Any]:
     """Run readiness checks and snapshot the profile if all CDP sessions are healthy."""
-    report = login_setup.check_all(save_handles=True)
-    platforms = (report.get("checks") or {}).get("platforms") or {}
+    checks = login_setup.check_all_integrations(save_handles=True)
+    platforms = checks.get("platforms") or {}
     all_ok = bool(platforms) and all(bool(v.get("ok")) for v in platforms.values())
     if all_ok:
-        report["profile_backup"] = profile_backup.backup_profile()
+        backup_res = profile_backup.backup_profile()
     else:
-        report["profile_backup"] = {"ok": False, "reason": "some_sessions_not_logged_in"}
-    return report
+        backup_res = {"ok": False, "reason": "some_sessions_not_logged_in"}
+    return {"checks": checks, "profile_backup": backup_res}
 
 
 def main(argv: list[str] | None = None) -> int:

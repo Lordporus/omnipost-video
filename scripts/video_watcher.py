@@ -908,7 +908,7 @@ def main() -> int:
                     try:
                         from scripts import open_browser
                         ka = open_browser.check_and_backup()
-                        plats = ((ka.get("checks") or {}).get("platforms") or {})
+                        plats = ((ka.get("checks") or {}).get("platforms") or ka.get("platforms") or {})
                         expired = [p for p, r in plats.items() if not r.get("ok")]
                         if expired:
                             notify.send_session_expired_alert(

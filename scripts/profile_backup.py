@@ -51,6 +51,7 @@ def backup_profile(
     dst = backup_dir or default_backup_dir(src)
     staging = dst.parent / f"{dst.name}.staging.{int(time.time())}"
     copied: list[str] = []
+    skipped_locked: list[str] = []
     try:
         staging.mkdir(parents=True, exist_ok=True)
         for rel in CRITICAL_FILES:
@@ -58,20 +59,31 @@ def backup_profile(
             if f_src.exists() and f_src.is_file():
                 f_dst = staging / rel
                 f_dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(f_src, f_dst)
-                copied.append(rel)
+                try:
+                    shutil.copy2(f_src, f_dst)
+                    copied.append(rel)
+                except PermissionError:
+                    skipped_locked.append(rel)
         for rel in CRITICAL_DIRS:
             d_src = src / rel
             if d_src.exists() and d_src.is_dir():
                 d_dst = staging / rel
                 d_dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copytree(d_src, d_dst, dirs_exist_ok=True)
-                copied.append(rel)
+                try:
+                    shutil.copytree(d_src, d_dst, dirs_exist_ok=True)
+                    copied.append(rel)
+                except (PermissionError, shutil.Error):
+                    skipped_locked.append(rel)
 
         if dst.exists():
             shutil.rmtree(dst, ignore_errors=True)
         shutil.move(str(staging), str(dst))
-        return {"ok": True, "backup_dir": str(dst), "copied": copied}
+        return {
+            "ok": True,
+            "backup_dir": str(dst),
+            "copied": copied,
+            "skipped_locked": skipped_locked,
+        }
     except Exception as exc:
         shutil.rmtree(staging, ignore_errors=True)
         return {"ok": False, "error": str(exc), "copied": copied}
