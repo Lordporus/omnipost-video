@@ -78,7 +78,8 @@
     },
     "instagram": {
       "enabled": true,
-      "handle": "your_instagram_handle"
+      "handle": "your_instagram_handle",
+      "_ig_hint": "Recommended: Professional -> Creator account (unlocks Reels insights + full audio library)."
     },
     "youtube_studio": {
       "enabled": true,
@@ -88,7 +89,8 @@
     },
     "facebook": {
       "enabled": true,
-      "page_name": "Your Page or Profile Name"
+      "page_name": "Your Page Name",
+      "_facebook_hint": "Recommended: Set your Facebook Page name (switch to Page once in Chrome/noVNC). Leave empty for Personal Profile fallback."
     },
     "dailymotion": {
       "enabled": true,

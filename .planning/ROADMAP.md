@@ -18,5 +18,10 @@
 ### Phase 3: OS/X11 Cursor, Retention, Caption Tuning & Fiverr Handover — **COMPLETE**
 - OS/X11 Bezier cursor sync & human pacing in `scripts/browser.py` (`xdotool` / `SetCursorPos`)
 - 14-day `archived_videos/` auto-pruning & platform-tailored hashtag budgets
-- 1-command 5-tab `noVNC` login bootstrapper (`scripts/login_setup.py`)
-- `Dockerfile` / `scripts/deploy_vps.sh` `xdotool` provisioning & `README.md` client handover guide
+- 1-command 5-tab `noVNC` login bootstrapper (`scripts/login_setup.py`) & on-demand 30-min `cloudflared` HTTPS portal (`scripts/login_portal.py`)
+- `Dockerfile` / `scripts/deploy_vps.sh` `xdotool` + `cloudflared` provisioning & `ENABLE_NOVNC=0` default
+
+### Phase 4: Client-Ready Handover & Dry-Run Verification — **COMPLETE**
+- Best-practice account type hints (`Instagram Creator`, `Facebook Page` default with Profile fallback) in `config.example.json`
+- Complete Client Handover Checklist in `README.md` (account types, Dailymotion API keys, Telegram BotFather + `chat_id`, Google Drive Service Account, 3x/day jitter + max-3-retries + fixed CTA, and `login_portal.py`)
+- Local sample 9:16 `.mp4` dry-run verification + `pytest` gate + GitHub & Monday.com sync

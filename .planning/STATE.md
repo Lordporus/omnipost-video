@@ -1,6 +1,6 @@
 # OmniPost Video State
 
 - **Active Milestone:** v1.0
-- **Current Phase:** Phases 1, 2, and 3 Complete
-- **Last Verified:** `25 passed in 30.75s` (`pytest -v` with mocked CDP/API/Drive/webhooks)
-- **Next:** Manual live login & smoke test on target browser / VPS (`python scripts/login_setup.py`)
+- **Current Phase:** Phase 4 (Client-Ready Handover & Dry-Run Verification) — Complete
+- **Last Verified:** `27 passed` (`pytest -v`), 5/5 local CDP sessions verified, sample `.mp4` dry-run verified
+- **Next:** Client's live 1-video test post + Linux VPS Docker Compose deployment (`login_portal.py start` for one-time client login)
