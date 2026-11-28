@@ -97,7 +97,14 @@ FILL_DETAILS_JS = r"""
 
   const setBox = (el, val) => {
     el.focus();
-    el.textContent = val;
+    try {
+      document.execCommand('selectAll', false, null);
+      if (!document.execCommand('insertText', false, val)) {
+        el.textContent = val;
+      }
+    } catch (_) {
+      el.textContent = val;
+    }
     el.dispatchEvent(new InputEvent('input', { bubbles: true, data: val, inputType: 'insertText' }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
   };
@@ -112,6 +119,8 @@ FILL_DETAILS_JS = r"""
   const urlAnchor = dlg.querySelector('a[href*="youtu.be/"], a[href*="youtube.com/shorts/"]');
   return JSON.stringify({
     ok: true,
+    title_len: (boxes[0].innerText || boxes[0].textContent || '').trim().length,
+    desc_len: (boxes[1].innerText || boxes[1].textContent || '').trim().length,
     kids_selected: !!radio,
     video_url: urlAnchor ? (urlAnchor.href || '').trim() : null
   });
@@ -371,6 +380,14 @@ class YouTubeStudioAdapter(PlatformAdapter):
                     stage="fill_details",
                     artifacts=arts,
                 )
+            # Fallback to CDP Input.insertText if Polymer ignored synthetic DOM text updates
+            for box_idx, val, key in ((0, title, "title_len"), (1, desc, "desc_len")):
+                if val and fill_res.get(key, 1) == 0:
+                    await page.eval(
+                        f"(() => {{ const b = document.querySelectorAll('ytcp-uploads-dialog #textbox')[{box_idx}]; if (b) {{ b.focus(); document.execCommand('selectAll', false, null); }} }})()"
+                    )
+                    await page.send("Input.insertText", text=val)
+                    await asyncio.sleep(0.2)
             video_url = fill_res.get("video_url") or video_url
 
             # 4. Advance Next x3 (Video elements -> Checks -> Visibility)

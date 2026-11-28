@@ -57,8 +57,12 @@ SWITCH_PAGE_JS = r"""
     match.click();
     return JSON.stringify({ status: 'switched' });
   }
+  if (profileBtn) {
+    profileBtn.click();
+    return JSON.stringify({ status: 'opened_menu' });
+  }
   return JSON.stringify({ status: 'not_visible' });
-})(%s)
+})(__TARGET_PAGE__)
 """
 
 VIDEO_PREVIEW_JS = r"""
@@ -232,8 +236,12 @@ class FacebookAdapter(PlatformAdapter):
 
             # Optional best-effort Page context check/switch when page_name is set
             if self._page_name:
-                await page.eval(SWITCH_PAGE_JS % json.dumps(self._page_name))
-                await asyncio.sleep(0.5)
+                sw_js = SWITCH_PAGE_JS.replace("__TARGET_PAGE__", json.dumps(self._page_name))
+                sw_res = json.loads(await page.eval(sw_js) or "{}")
+                if sw_res.get("status") == "opened_menu":
+                    await asyncio.sleep(0.9)
+                    await page.eval(sw_js)
+                await asyncio.sleep(0.6)
 
             # 1. Attach .mp4 via DOM.setFileInputFiles
             attached = False

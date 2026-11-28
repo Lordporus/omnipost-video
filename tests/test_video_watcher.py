@@ -240,3 +240,49 @@ def test_sync_google_drive_downloads_new_mp4_and_skips_seen(tmp_path: Path):
         # Second scan skips drv_1 because it is already in state.json
         second = video_watcher.scan_all(cfg=cfg, state_path=state_file)
         assert second == []
+
+
+def test_sync_google_drive_avoids_filename_collision(tmp_path: Path):
+    cfg = _make_cfg(tmp_path)
+    cfg["watcher"]["google_drive"]["enabled"] = True
+    cfg["watcher"]["google_drive"]["folder_id"] = "folder123"
+    cfg["watcher"]["google_drive"]["download_dir"] = cfg["watcher"]["local_dir"]
+    state_file = tmp_path / "state.json"
+
+    incoming = Path(cfg["watcher"]["local_dir"])
+    incoming.mkdir(parents=True, exist_ok=True)
+    # Pre-existing local file with same name from earlier batch
+    (incoming / "clip.mp4").write_bytes(b"existing-batch")
+
+    mock_service = MagicMock()
+    mock_service.files.return_value.list.return_value.execute.return_value = {
+        "files": [{"id": "drv999888", "name": "clip.mp4"}]
+    }
+
+    def fake_download(_svc, _fid, dest_path: Path):
+        dest_path.write_bytes(b"new-drive-batch")
+        return dest_path
+
+    with patch("scripts.video_watcher._build_gdrive_service", return_value=mock_service), patch(
+        "scripts.video_watcher._download_drive_file", side_effect=fake_download
+    ):
+        downloaded = video_watcher.sync_google_drive(cfg=cfg, state_path=state_file)
+
+    assert "drv999_clip.mp4" in downloaded
+    assert (incoming / "clip.mp4").read_bytes() == b"existing-batch"
+    assert (incoming / "drv999_clip.mp4").read_bytes() == b"new-drive-batch"
+
+
+def test_doctor_detects_docker_directory_bind_mount_mistake(tmp_path: Path):
+    from scripts import doctor
+
+    bad_state_dir = tmp_path / "state.json"
+    bad_state_dir.mkdir()
+    fake_cfg = {
+        "state_path": str(bad_state_dir),
+        "watcher": {"local_dir": str(tmp_path / "in"), "archive_dir": str(tmp_path / "arch")},
+    }
+    with patch("scripts.doctor.settings.load", return_value=fake_cfg), patch.object(doctor, "ROOT", tmp_path):
+        status, msg = doctor.check_dirs()
+    assert status == doctor.BAD
+    assert "directory" in msg

@@ -172,3 +172,81 @@ def test_cdp_adapters_fail_closed_on_missing_video(tmp_path: Path):
     for cls in (InstagramAdapter, YouTubeStudioAdapter, FacebookAdapter):
         with pytest.raises(MediaContractError):
             cls().publish(missing)
+
+
+def test_facebook_page_switch_opens_menu_when_not_visible(tmp_path: Path):
+    mp4 = tmp_path / "reel_sw.mp4"
+    mp4.write_bytes(b"fake-mp4")
+    adapter_page = FacebookAdapter(port=9444, page_name="My Brand Page")
+    switch_calls = []
+
+    async def fake_eval(expr: str):
+        if "targetPage" in expr:
+            switch_calls.append(expr)
+            if len(switch_calls) == 1:
+                return json.dumps({"status": "opened_menu"})
+            return json.dumps({"status": "switched"})
+        if "video[src^=" in expr:
+            return "1"
+        if "Describe your reel" in expr:
+            return json.dumps({"status": "focused", "coords": {"x": 100, "y": 200}})
+        if "txt === 'publish'" in expr:
+            return json.dumps({"status": "clicked", "label": "Publish", "coords": {"x": 200, "y": 400}})
+        if "your reel has been published" in expr:
+            return json.dumps({"published": True, "error": False, "url": "https://www.facebook.com/reel/999"})
+        return json.dumps({"logged_in": True})
+
+    fake_page = _make_fake_page(fake_eval)
+    payload = PublishPayload(text="FB Page switch test", media_paths=[mp4], media_type="video")
+
+    with patch("scripts.browser.ensure_chrome", return_value=True), patch(
+        "scripts.browser.settle_page", new=AsyncMock(return_value=None)
+    ), patch("scripts.browser.human_move_and_click", new=AsyncMock(return_value=None)), patch(
+        "scripts.browser.human_type", new=AsyncMock(return_value=None)
+    ), patch.object(adapter_page, "_open_stealth", new=AsyncMock(return_value=fake_page)):
+        res = adapter_page.publish(payload)
+
+    assert res.success is True
+    assert len(switch_calls) == 2
+
+
+def test_youtube_studio_uses_cdp_insert_text_fallback_when_lengths_zero(tmp_path: Path):
+    mp4 = tmp_path / "short_fb.mp4"
+    mp4.write_bytes(b"fake-mp4")
+    adapter = YouTubeStudioAdapter(port=9444)
+
+    async def fake_eval(expr: str):
+        if "picker_open" in expr:
+            return json.dumps({"status": "clicked_create", "coords": {"x": 10, "y": 10}})
+        if "clicked_upload" in expr:
+            return "clicked_upload"
+        if "box_count" in expr:
+            return json.dumps({"ready": True, "box_count": 2, "video_url": "https://youtu.be/fb12345"})
+        if "VIDEO_MADE_FOR_KIDS" in expr:
+            return json.dumps({"ok": True, "title_len": 0, "desc_len": 0, "kids_selected": True})
+        if "#next-button" in expr:
+            return "clicked"
+        if "still_uploading" in expr:
+            return json.dumps({"clicked_done": True, "video_url": "https://youtu.be/fb12345"})
+        if "ytcp-video-share-dialog" in expr:
+            return json.dumps({"done": True, "video_url": "https://youtu.be/fb12345"})
+        return json.dumps({"logged_in": True})
+
+    fake_page = _make_fake_page(fake_eval)
+    payload = PublishPayload(
+        text="Fallback desc",
+        media_paths=[mp4],
+        media_type="video",
+        extra_metadata={"title": "Fallback Title"},
+    )
+
+    with patch("scripts.browser.ensure_chrome", return_value=True), patch(
+        "scripts.browser.settle_page", new=AsyncMock(return_value=None)
+    ), patch("scripts.browser.human_move_and_click", new=AsyncMock(return_value=None)), patch.object(
+        adapter, "_open_stealth", new=AsyncMock(return_value=fake_page)
+    ):
+        res = adapter.publish(payload)
+
+    assert res.success is True
+    insert_calls = [c for c in fake_page.send.await_args_list if c.args and c.args[0] == "Input.insertText"]
+    assert len(insert_calls) == 2

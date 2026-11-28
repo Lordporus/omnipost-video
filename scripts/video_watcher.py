@@ -406,10 +406,15 @@ def sync_google_drive(
             continue
 
         dest = download_dir / name
+        if dest.exists():
+            stem = Path(name).stem
+            suffix = Path(name).suffix
+            dest = download_dir / f"{file_id[:6]}_{stem}{suffix}"
+        local_name = dest.name
         try:
             _download_drive_file(service, file_id, dest)
-            downloaded[name] = file_id
-            print(f"[GDRIVE] Downloaded {name} (drive_id={file_id})")
+            downloaded[local_name] = file_id
+            print(f"[GDRIVE] Downloaded {local_name} (drive_id={file_id})")
 
             stem = Path(name).stem
             for sidecar_ext in (".json", ".txt"):

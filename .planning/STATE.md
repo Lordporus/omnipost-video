@@ -1,6 +1,6 @@
 # OmniPost Video State
 
 - **Active Milestone:** v1.0
-- **Current Phase:** Phase 4 (Client-Ready Handover & Dry-Run Verification) — Complete
-- **Last Verified:** `27 passed` (`pytest -v`), 5/5 local CDP sessions verified, sample `.mp4` dry-run verified
-- **Next:** Client's live 1-video test post + Linux VPS Docker Compose deployment (`login_portal.py start` for one-time client login)
+- **Current Phase:** Phase 5 (Bug Fixes, Batch Drop Wiring, Live Smoke Test & VPS Go-Live) — Code Fixes Complete, Awaiting User Setup & Live Test
+- **Last Verified:** `31 passed in 38.95s` (`pytest -v`), `python scripts/doctor.py --json` 5/5 `OK`
+- **Next:** User switches IG to Creator, sets FB Page (`page_name`), fills `.env` + Google Drive Service Account, drops 1 sample `.mp4` for live smoke test, then deploys to Linux VPS

@@ -70,6 +70,11 @@ def check_chrome() -> tuple[str, str]:
 
 def check_dirs() -> tuple[str, str]:
     cfg = settings.load()
+    state_path = settings.resolve_path(cfg.get("state_path") or "./state.json")
+    env_path = ROOT / ".env"
+    for bad_dir in (state_path, env_path):
+        if bad_dir.exists() and bad_dir.is_dir():
+            return BAD, f"{bad_dir.name} is a directory (Docker bind-mount issue) - remove dir and create file"
     wcfg = cfg.get("watcher") or {}
     local_dir = settings.resolve_path(wcfg.get("local_dir") or "./incoming_videos")
     archive_dir = settings.resolve_path(wcfg.get("archive_dir") or "./archived_videos")
