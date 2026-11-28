@@ -158,15 +158,22 @@ def ensure_chrome(wait: float = 25, url: str = "https://x.com/home") -> bool:
         or os.environ.get("IS_DOCKER") == "1"
     )
     if is_container_or_linux:
-        for flag in ("--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"):
+        for flag in ("--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--password-store=basic"):
             if flag not in flags:
                 flags.append(flag)
-    DETACHED = 0x00000008 | 0x00000200
     kwargs: dict[str, Any] = {"stdout": subprocess.DEVNULL,
                               "stderr": subprocess.DEVNULL,
                               "stdin": subprocess.DEVNULL}
     if sys.platform.startswith("win"):
-        kwargs["creationflags"] = DETACHED
+        is_headless = bool(bcfg.get("headless") or os.environ.get("HEADLESS") == "1")
+        if is_headless:
+            kwargs["creationflags"] = 0x00000008 | 0x00000200
+        else:
+            si = subprocess.STARTUPINFO()
+            si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            si.wShowWindow = 1  # SW_SHOWNORMAL
+            kwargs["startupinfo"] = si
+            kwargs["creationflags"] = 0x00000200  # CREATE_NEW_PROCESS_GROUP
         kwargs["close_fds"] = True
     else:
         kwargs["start_new_session"] = True
@@ -179,6 +186,26 @@ def ensure_chrome(wait: float = 25, url: str = "https://x.com/home") -> bool:
             return True
         time.sleep(0.5)
     raise CDPError(f"browser did not open port {_port()} within {wait}s")
+
+
+def graceful_close(timeout: float = 5.0) -> bool:
+    """Gracefully close the CDP browser so SQLite Cookies and Local Storage flush cleanly."""
+    if not alive():
+        return True
+    try:
+        async def _close() -> None:
+            ws = browser_ws()
+            async with Session(ws) as s:
+                await s.send("Browser.close")
+        asyncio.run(_close())
+    except Exception:
+        return False
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if not alive():
+            return True
+        time.sleep(0.2)
+    return not alive()
 
 
 def browser_file_path(path: str | Path) -> str:

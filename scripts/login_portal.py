@@ -171,6 +171,7 @@ def start_portal(
     minutes: int = 30,
     open_tabs: bool = True,
     use_tunnel: bool = True,
+    notify_telegram: bool = False,
     state_path: Path | None = None,
 ) -> dict[str, Any]:
     """Start password-protected noVNC (127.0.0.1:6080) + Cloudflare Quick Tunnel."""
@@ -277,6 +278,23 @@ def start_portal(
         "warnings": warnings,
     }
     target.write_text(json.dumps(state_doc, indent=2), encoding="utf-8")
+
+    if notify_telegram:
+        try:
+            from scripts import notify_webhook
+            portal_link = https_url or state_doc["local_url"]
+            notify_webhook.dispatch_webhook(
+                event="login_portal",
+                title="OmniPost Video Login Portal Ready",
+                message=(
+                    f"URL: {portal_link}\n"
+                    f"VNC Password: {password}\n"
+                    f"Expires in: {int(minutes)}m ({expires_at})"
+                ),
+            )
+        except Exception as exc:
+            warnings.append(f"Telegram notify failed: {exc}")
+
     return state_doc
 
 
@@ -292,6 +310,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--minutes", type=int, default=30, help="Auto-timeout in minutes (default: 30)")
     ap.add_argument("--no-tabs", action="store_true", help="Do not auto-open the 5 CDP login tabs")
     ap.add_argument("--no-tunnel", action="store_true", help="Bind 127.0.0.1:6080 only without cloudflared")
+    ap.add_argument("--notify", action="store_true", help="Send portal URL and password to Telegram")
     ap.add_argument("--ttl", type=int, default=1800, help=argparse.SUPPRESS)
     ap.add_argument("--state-file", default=str(PORTAL_STATE_PATH), help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
@@ -310,6 +329,7 @@ def main(argv: list[str] | None = None) -> int:
         minutes=args.minutes,
         open_tabs=not args.no_tabs,
         use_tunnel=not args.no_tunnel,
+        notify_telegram=args.notify,
         state_path=state_file,
     )
     print(json.dumps(res, indent=2))

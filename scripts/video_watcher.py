@@ -889,7 +889,9 @@ def main() -> int:
 
     interval = args.interval or int((cfg.get("watcher") or {}).get("poll_interval_seconds", 30) or 30)
     drive_interval = int((((cfg.get("watcher") or {}).get("google_drive") or {}).get("poll_interval_seconds", 60)) or 60)
+    keepalive_hours = float((cfg.get("watcher") or {}).get("keepalive_interval_hours", 24) or 24)
     last_drive_sync = 0.0
+    last_keepalive = 0.0
     print(f"[WATCHER] OmniPost Video watcher started (poll every {interval}s).")
     while True:
         try:
@@ -900,6 +902,21 @@ def main() -> int:
             out = run_once(dry_run=args.dry_run, sync_drive=should_sync_drive, cfg=cfg)
             if out.get("status") != "idle" or out.get("newly_queued"):
                 print(f"[WATCHER] {json.dumps(out, default=str)}")
+            if keepalive_hours > 0 and (now_m - last_keepalive) >= (keepalive_hours * 3600):
+                last_keepalive = now_m
+                if not args.dry_run:
+                    try:
+                        from scripts import open_browser
+                        ka = open_browser.check_and_backup()
+                        plats = ((ka.get("checks") or {}).get("platforms") or {})
+                        expired = [p for p, r in plats.items() if not r.get("ok")]
+                        if expired:
+                            notify.send_session_expired_alert(
+                                ",".join(expired),
+                                "Run: python scripts/open_browser.py",
+                            )
+                    except Exception as ka_exc:
+                        print(f"[KEEPALIVE] Check error: {ka_exc}", file=sys.stderr)
         except Exception as exc:
             print(f"[WATCHER] Cycle error: {exc}", file=sys.stderr)
         try:

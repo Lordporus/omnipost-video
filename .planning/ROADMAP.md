@@ -38,3 +38,8 @@
 - Add auth fast-fail + progressive retry backoff, cross-process `_watcher_lock()`, Drive `nextPageToken` pagination & `poll_interval_seconds` throttling (`scripts/video_watcher.py`)
 - Escape single quotes in Windows PowerShell toast notifications (`scripts/notify.py`)
 - Next (User UAT): Sign into visible Chrome `9444`, run `login_setup.py --check`, drop 1 sample `.mp4` for live smoke test, then deploy to Linux VPS
+
+### Phase 7: 1-Command Smart Browser / VPS HTTPS Portal & Crash-Proof Session Persistence — **COMPLETE (Code)**
+- 1-command launcher `scripts/open_browser.py` auto-detecting local desktop vs. Linux VPS/Docker (`login_portal.py start` 30m password-protected HTTPS tunnel + optional `--notify` Telegram delivery)
+- Browser durability in `scripts/browser.py` (`--password-store=basic` on Linux/Docker, Windows `SW_SHOWNORMAL` GUI launch, `graceful_close()` SQLite cookie flush)
+- Profile snapshot backup/restore (`scripts/profile_backup.py`) + 24h passive session keep-alive & re-login Telegram alert in `scripts/video_watcher.py`
