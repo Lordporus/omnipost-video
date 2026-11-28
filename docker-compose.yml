@@ -1,0 +1,35 @@
+services:
+  omnipost-video:
+    build: .
+    container_name: omnipost-video-engine
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - DISPLAY=:99
+      - IS_DOCKER=1
+      - BROWSER_PROFILE=/app/browser-data
+      - CHROME_PATH=/usr/bin/chromium
+      - ENABLE_NOVNC=0
+      - NOVNC_PORT=6080
+    ports:
+      # Bind noVNC to localhost by default; forward via SSH tunnel or restrict via firewall
+      - "127.0.0.1:6080:6080"
+    volumes:
+      - browser_profile:/app/browser-data
+      - ./config.json:/app/config.json:ro
+      - ./state.json:/app/state.json
+      - ./incoming_videos:/app/incoming_videos
+      - ./archived_videos:/app/archived_videos
+      - ./credentials:/app/credentials:ro
+      - ./shots:/app/shots
+    healthcheck:
+      test: ["CMD", "python", "scripts/doctor.py", "--healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  browser_profile:
+    name: omnipost_video_browser_data

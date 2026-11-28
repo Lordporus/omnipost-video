@@ -1,0 +1,20 @@
+[Unit]
+Description=OmniPost Video 6-Platform Syndication Engine
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/omnipost-video
+EnvironmentFile=/opt/omnipost-video/.env
+Environment=DISPLAY=:99
+Environment=IS_LINUX=1
+Environment=ENABLE_NOVNC=0
+Environment=NOVNC_PORT=6080
+ExecStart=/bin/bash /opt/omnipost-video/scripts/run_vps.sh
+Restart=always
+RestartSec=15
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

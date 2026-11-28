@@ -1,0 +1,13 @@
+# OmniPost Video dependencies
+websockets>=12.0
+requests>=2.28.0
+pyyaml>=6.0
+
+# Optional Google Drive watcher dependencies (only needed when watcher.google_drive.enabled=true)
+google-api-python-client>=2.100.0
+google-auth>=2.23.0
+google-auth-oauthlib>=1.1.0
+
+# Developer & Test Suite Dependencies
+pytest>=8.0.0
+pytest-asyncio>=0.23.0

@@ -1,0 +1,119 @@
+{
+  "_readme": "Copy to config.json (git-ignored) and fill in your account handles, Drive folder ID, and niche settings.",
+
+  "timezone": "local",
+  "_timezone_hint": "e.g. 'America/New_York', 'Asia/Kolkata', or 'local'",
+
+  "slots": ["10:00", "15:00", "20:00"],
+  "jitter_min_minutes": 7,
+  "jitter_max_minutes": 15,
+  "min_gap_hours": 3,
+  "allow_skipped_slots": false,
+
+  "enable_text_rotation": false,
+  "_enable_text_rotation_hint": "Set to true to re-enable legacy AI text + niche-image rotation (X, Threads, LinkedIn, Bluesky).",
+
+  "caption": {
+    "niche": "affiliate marketing",
+    "tone": "engaging, direct affiliate creator",
+    "cta": "for bonus content check link in bio. drop a comment and follow me",
+    "append_cta": true,
+    "default_hashtags": ["#affiliatemarketing", "#bonuscontent", "#mustwatch"],
+    "max_hashtags": 5,
+    "platform_max_hashtags": {
+      "x": 3,
+      "threads": 3,
+      "instagram": 5,
+      "youtube_studio": 5,
+      "facebook": 5,
+      "dailymotion": 5
+    }
+  },
+
+  "watcher": {
+    "local_dir": "./incoming_videos",
+    "archive_dir": "./archived_videos",
+    "archive_retention_days": 14,
+    "post_action": "archive",
+    "_post_action_hint": "'archive' moves completed videos to archive_dir; 'delete' removes them; 'keep' leaves them in place.",
+    "poll_interval_seconds": 30,
+    "stable_seconds": 3,
+    "extensions": [".mp4"],
+    "google_drive": {
+      "enabled": false,
+      "folder_id": "YOUR_GOOGLE_DRIVE_FOLDER_ID",
+      "credentials_file": "credentials/gdrive-service-account.json",
+      "token_file": "credentials/gdrive-token.json",
+      "download_dir": "./incoming_videos",
+      "poll_interval_seconds": 60
+    }
+  },
+
+  "publish": {
+    "max_retries": 3,
+    "retry_failed": true,
+    "per_platform_timeout_seconds": 300
+  },
+
+  "notifications": {
+    "telegram_enabled": true,
+    "proxy": ""
+  },
+
+  "llm": {
+    "provider": "gemini",
+    "model": ""
+  },
+
+  "platforms": {
+    "x": {
+      "enabled": true,
+      "handle": "yourhandle_without_at",
+      "premium": false,
+      "max_chars": 280
+    },
+    "threads": {
+      "enabled": true,
+      "handle": "your_threads_handle"
+    },
+    "instagram": {
+      "enabled": true,
+      "handle": "your_instagram_handle"
+    },
+    "youtube_studio": {
+      "enabled": true,
+      "channel_name": "Your Channel Name",
+      "visibility": "public",
+      "made_for_kids": false
+    },
+    "facebook": {
+      "enabled": true,
+      "page_name": "Your Page or Profile Name"
+    },
+    "dailymotion": {
+      "enabled": true,
+      "channel": "lifestyle",
+      "published": true,
+      "is_created_for_kids": false
+    },
+    "bluesky": {
+      "enabled": false,
+      "identifier": "yourhandle.bsky.social",
+      "app_password_env": "BSKY_APP_PASSWORD"
+    },
+    "linkedin": {
+      "enabled": false,
+      "profile_url": "https://www.linkedin.com/in/your-profile",
+      "min_gap_hours": 4
+    }
+  },
+
+  "browser": {
+    "port": 9222,
+    "profile_dir": "",
+    "chrome_path": "",
+    "headless": false,
+    "cursor_overlay": true,
+    "human_pacing": true
+  }
+}
