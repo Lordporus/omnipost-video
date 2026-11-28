@@ -24,7 +24,7 @@ DEFAULT_TIMEOUT = 45.0
 USER_AGENT = "OmniPost-Video-LLM/1.0"
 
 DEFAULT_MODELS: dict[str, str] = {
-    "gemini": "gemini-2.5-flash-lite",
+    "gemini": "gemini-flash-lite-latest",
     "openai": "gpt-4o-mini",
     "claude": "claude-3-5-sonnet-20241022",
     "anthropic": "claude-3-5-sonnet-20241022",
