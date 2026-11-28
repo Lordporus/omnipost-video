@@ -68,7 +68,8 @@ OPEN_CREATE_JS = r"""
   if (fileIn) return JSON.stringify({ status: 'dialog_open' });
 
   const candidates = [
-    document.querySelector('svg[aria-label*="New post" i]')?.closest('a, div[role="button"], button, [tabindex="0"]'),
+    document.querySelector('svg[aria-label="New post" i]')?.closest('a, div[role="button"], button, [tabindex="0"]'),
+    document.querySelector('svg[aria-label="Post" i]')?.closest('a, div[role="button"], button, [tabindex="0"]'),
     document.querySelector('svg[aria-label*="Create" i]')?.closest('a, div[role="button"], button, [tabindex="0"]'),
     [...document.querySelectorAll('a, div[role="button"], button, [tabindex="0"]')].find(el => {
       const txt = (el.textContent || '').trim().toLowerCase();
