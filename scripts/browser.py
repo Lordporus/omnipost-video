@@ -139,26 +139,63 @@ def _has_visible_chrome_window(port: int | None = None) -> bool:
 
 
 def _spawn_visible_windows(chrome: Path, args: list[str]) -> bool:
-    """Launch Chrome via explorer.exe + WScript.Shell so it breaks out of hidden IDE terminals."""
+    """Launch Chrome on the user's interactive Windows desktop via Task Scheduler (/IT)."""
+    import tempfile
+
+    arg_str = subprocess.list2cmdline(args).replace('"', '""')
+    chrome_str = str(chrome).replace('"', '""')
+    vbs = Path(tempfile.gettempdir()) / "omnipost_launch_chrome.vbs"
+    vbs.write_text(
+        f'CreateObject("WScript.Shell").Run """{chrome_str}"" {arg_str}", 1, False\n',
+        encoding="utf-8",
+    )
+
+    task_name = "OmniPostChrome"
     try:
-        import tempfile
-        arg_str = subprocess.list2cmdline(args).replace('"', '""')
-        chrome_str = str(chrome).replace('"', '""')
-        vbs = Path(tempfile.gettempdir()) / "omnipost_launch_chrome.vbs"
-        vbs.write_text(
-            f'CreateObject("WScript.Shell").Run """{chrome_str}"" {arg_str}", 1, False\n',
-            encoding="utf-8",
+        subprocess.run(
+            [
+                "schtasks",
+                "/Create",
+                "/TN",
+                task_name,
+                "/SC",
+                "ONCE",
+                "/ST",
+                "23:59",
+                "/TR",
+                f'wscript.exe "{vbs}"',
+                "/F",
+                "/IT",
+            ],
+            capture_output=True,
+            timeout=10,
+            check=True,
         )
-        subprocess.Popen(["explorer.exe", str(vbs)])
+        subprocess.run(
+            ["schtasks", "/Run", "/TN", task_name],
+            capture_output=True,
+            timeout=10,
+            check=True,
+        )
+        subprocess.run(
+            ["schtasks", "/Delete", "/TN", task_name, "/F"],
+            capture_output=True,
+            timeout=10,
+        )
         return True
     except Exception:
         try:
-            import ctypes
-            arg_str = subprocess.list2cmdline(args)
-            rc = ctypes.windll.shell32.ShellExecuteW(None, "open", str(chrome), arg_str, None, 1)
-            return int(rc) > 32
+            subprocess.Popen(["explorer.exe", str(vbs)])
+            return True
         except Exception:
-            return False
+            try:
+                import ctypes
+                rc = ctypes.windll.shell32.ShellExecuteW(
+                    None, "open", str(chrome), subprocess.list2cmdline(args), None, 1
+                )
+                return int(rc) > 32
+            except Exception:
+                return False
 
 
 def ensure_chrome(wait: float = 25, url: str = "https://x.com/home", *, force_visible: bool = False) -> bool:
