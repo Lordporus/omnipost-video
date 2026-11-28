@@ -130,23 +130,35 @@ def _has_visible_chrome_window(port: int | None = None) -> bool:
                 ),
             ],
             text=True,
-            timeout=5,
+            timeout=15,
             stderr=subprocess.DEVNULL,
         )
         return any(line.strip().isdigit() and int(line.strip()) != 0 for line in out.splitlines())
     except Exception:
-        return True
+        return False
 
 
 def _spawn_visible_windows(chrome: Path, args: list[str]) -> bool:
-    """Launch Chrome via Windows ShellExecuteW so it breaks out of hidden terminal jobs."""
+    """Launch Chrome via explorer.exe + WScript.Shell so it breaks out of hidden IDE terminals."""
     try:
-        import ctypes
-        arg_str = subprocess.list2cmdline(args)
-        rc = ctypes.windll.shell32.ShellExecuteW(None, "open", str(chrome), arg_str, None, 1)
-        return int(rc) > 32
+        import tempfile
+        arg_str = subprocess.list2cmdline(args).replace('"', '""')
+        chrome_str = str(chrome).replace('"', '""')
+        vbs = Path(tempfile.gettempdir()) / "omnipost_launch_chrome.vbs"
+        vbs.write_text(
+            f'CreateObject("WScript.Shell").Run """{chrome_str}"" {arg_str}", 1, False\n',
+            encoding="utf-8",
+        )
+        subprocess.Popen(["explorer.exe", str(vbs)])
+        return True
     except Exception:
-        return False
+        try:
+            import ctypes
+            arg_str = subprocess.list2cmdline(args)
+            rc = ctypes.windll.shell32.ShellExecuteW(None, "open", str(chrome), arg_str, None, 1)
+            return int(rc) > 32
+        except Exception:
+            return False
 
 
 def ensure_chrome(wait: float = 25, url: str = "https://x.com/home", *, force_visible: bool = False) -> bool:

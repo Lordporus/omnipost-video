@@ -67,7 +67,7 @@ def test_browser_ensure_chrome_adds_password_store_basic_on_linux(tmp_path: Path
         captured.append(list(flags))
         return MagicMock(pid=1234)
 
-    with patch("scripts.browser.alive", side_effect=[False, True]), patch(
+    with patch("scripts.browser.sys.platform", "linux"), patch("scripts.browser.alive", side_effect=[False, True]), patch(
         "scripts.browser.settings.load", return_value=fake_cfg
     ), patch("scripts.browser.settings.find_chrome", return_value=Path("/usr/bin/chromium")), patch(
         "scripts.browser.settings.profile_dir", return_value=tmp_path / "prof"
