@@ -193,7 +193,7 @@ class InstagramAdapter(PlatformAdapter):
     def __init__(self, port: int | None = None, handle: str | None = None):
         cfg = settings.load()
         browser_cfg = cfg.get("browser", {})
-        self._port = port or int(browser_cfg.get("port", 9222) if isinstance(browser_cfg, dict) else 9222)
+        self._port = port or int(browser_cfg.get("port", 9444) if isinstance(browser_cfg, dict) else 9444)
         ig_cfg = (cfg.get("platforms") or {}).get("instagram") or {}
         self._handle = handle or str(ig_cfg.get("handle") or "").lstrip("@")
 

@@ -93,7 +93,7 @@ DEFAULTS: dict[str, Any] = {
         "model": "",
     },
     "browser": {
-        "port": 9222,
+        "port": 9444,
         "profile_dir": "",
         "chrome_path": "",
         "headless": False,

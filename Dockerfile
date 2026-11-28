@@ -38,7 +38,7 @@ COPY . /app
 COPY scripts/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
-EXPOSE 6080 9222
+EXPOSE 6080 9444
 
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 CMD ["python", "scripts/video_watcher.py", "watch"]

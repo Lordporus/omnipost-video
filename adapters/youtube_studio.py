@@ -193,7 +193,7 @@ class YouTubeStudioAdapter(PlatformAdapter):
     def __init__(self, port: int | None = None):
         cfg = settings.load()
         browser_cfg = cfg.get("browser", {})
-        self._port = port or int(browser_cfg.get("port", 9222) if isinstance(browser_cfg, dict) else 9222)
+        self._port = port or int(browser_cfg.get("port", 9444) if isinstance(browser_cfg, dict) else 9444)
         self._cfg = (cfg.get("platforms") or {}).get("youtube_studio") or {}
 
     @property

@@ -46,7 +46,7 @@ def _browser_config() -> dict:
 
 
 def _port() -> int:
-    return int(_browser_config().get("port") or 9222)
+    return int(_browser_config().get("port") or 9444)
 
 
 def _host_raw() -> str:

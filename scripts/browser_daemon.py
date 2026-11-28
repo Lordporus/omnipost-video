@@ -25,7 +25,7 @@ except ImportError:
     import settings  # type: ignore[no-redef]
 
 
-def is_browser_running(port: int = 9222, timeout: float = 2.0) -> bool:
+def is_browser_running(port: int = 9444, timeout: float = 2.0) -> bool:
     """Checks if the CDP endpoint is responsive on the designated port."""
     url = f"http://127.0.0.1:{port}/json/version"
     try:
@@ -35,7 +35,7 @@ def is_browser_running(port: int = 9222, timeout: float = 2.0) -> bool:
         return False
 
 
-def stop_browser_processes(port: int = 9222) -> None:
+def stop_browser_processes(port: int = 9444) -> None:
     """Stops any processes holding the CDP port."""
     if sys.platform == "win32":
         cmd_ps = (
@@ -58,7 +58,7 @@ def stop_browser_processes(port: int = 9222) -> None:
 def ensure_browser_running(max_wait_seconds: int = 15) -> bool:
     """Checks if browser is running; if not, spawns it and waits for CDP readiness."""
     cfg = settings.get_browser_config()
-    port = int(cfg.get("port", 9222))
+    port = int(cfg.get("port", 9444))
     if is_browser_running(port=port):
         return True
 
@@ -182,7 +182,7 @@ def ensure_browser_running(max_wait_seconds: int = 15) -> bool:
 
 if __name__ == "__main__":
     cfg = settings.get_browser_config()
-    port = int(cfg.get("port", 9222))
+    port = int(cfg.get("port", 9444))
     if ensure_browser_running():
         print(f"[DAEMON] Browser CDP automation session is ONLINE on port {port}.")
         sys.exit(0)

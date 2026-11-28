@@ -494,11 +494,12 @@ async def do_post(text: str, image: Path | None = None, kind: str = "value",
     finally:
         await page.__aexit__(None, None, None)
 
+    active_handle = handle() or str(info.get("handle") or "").strip().lstrip("@")
     head = _norm(body)[:60]
     match = None
     feed: list[dict] = []
     try:
-        feed = await _read_profile(wait=90.0, target=head[:40])
+        feed = await _read_profile(h=active_handle, wait=90.0, target=head[:40])
     except (CDPError, OSError, asyncio.TimeoutError) as err:
         print(f"  ! read-back failed: {err}", file=sys.stderr)
     match = next((p for p in feed if head and head[:40] in _norm(p.get("text"))), None)
@@ -517,7 +518,7 @@ async def do_post(text: str, image: Path | None = None, kind: str = "value",
 
     shot_profile = None
     try:
-        shot_profile = (await capture("profile"))["screenshot"]
+        shot_profile = (await capture("profile", h=active_handle))["screenshot"]
     except (CDPError, OSError, asyncio.TimeoutError) as err:
         print(f"  ! profile screenshot failed: {err}", file=sys.stderr)
 

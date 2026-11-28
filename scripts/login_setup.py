@@ -56,7 +56,46 @@ def open_login_tabs(cfg: dict[str, Any] | None = None) -> list[str]:
     return urls
 
 
-def check_all_integrations(cfg: dict[str, Any] | None = None, test_telegram: bool = False) -> dict[str, Any]:
+def _save_detected_handles(platforms_report: dict[str, Any]) -> list[str]:
+    """Persist auto-detected handles into config.json when currently blank."""
+    if not settings.CONFIG_PATH.exists():
+        return []
+    try:
+        raw_cfg = json.loads(settings.CONFIG_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+
+    plat_cfg = raw_cfg.setdefault("platforms", {})
+    updated: list[str] = []
+    generic = {"logged_in_user", "personal_profile", "youtube_channel", ""}
+
+    for key, field_name in (
+        ("x", "handle"),
+        ("threads", "handle"),
+        ("instagram", "handle"),
+        ("youtube_studio", "channel_name"),
+    ):
+        res = platforms_report.get(key) or {}
+        detected = str(res.get("handle") or "").strip().lstrip("@")
+        if res.get("ok") and detected and detected.lower() not in generic:
+            entry = plat_cfg.setdefault(key, {})
+            if not str(entry.get(field_name) or "").strip():
+                entry[field_name] = detected
+                updated.append(f"{key}.{field_name}={detected}")
+
+    if updated:
+        settings.CONFIG_PATH.write_text(
+            json.dumps(raw_cfg, indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+    return updated
+
+
+def check_all_integrations(
+    cfg: dict[str, Any] | None = None,
+    test_telegram: bool = False,
+    save_handles: bool = True,
+) -> dict[str, Any]:
     """Check session/credential readiness for all 6 platforms, Drive, and optionally Telegram."""
     c = cfg or settings.load()
     report: dict[str, Any] = {"platforms": {}, "google_drive": {}, "telegram": {}}
@@ -67,6 +106,11 @@ def check_all_integrations(cfg: dict[str, Any] | None = None, test_telegram: boo
             report["platforms"][name] = adapter.check_session()
         except Exception as exc:
             report["platforms"][name] = {"ok": False, "platform": name, "error": str(exc)}
+
+    if save_handles:
+        saved = _save_detected_handles(report["platforms"])
+        if saved:
+            report["saved_handles"] = saved
 
     gcfg = ((c.get("watcher") or {}).get("google_drive") or {})
     if gcfg.get("enabled", False):

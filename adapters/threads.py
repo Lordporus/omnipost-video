@@ -336,7 +336,7 @@ class ThreadsAdapter(PlatformAdapter):
     def __init__(self, port: int | None = None, handle: str | None = None):
         cfg = settings.load()
         browser_cfg = cfg.get("browser", {})
-        self._port = port or int(browser_cfg.get("port", 9222) if isinstance(browser_cfg, dict) else 9222)
+        self._port = port or int(browser_cfg.get("port", 9444) if isinstance(browser_cfg, dict) else 9444)
         threads_cfg = cfg.get("platforms", {}).get("threads", {})
         self._handle = handle or threads_cfg.get("handle", "")
 
