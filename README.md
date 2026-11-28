@@ -2,6 +2,8 @@
 
 Config-driven 6-platform `.mp4` video syndication bot for affiliate creators, running on Chrome CDP and free APIs with zero monthly SaaS fees.
 
+![OmniPost Video](assets/banner.jpg)
+
 ```text
 $ python scripts/video_watcher.py run-once --now --dry-run
 [WATCHER] Enqueued sample_dryrun_test.mp4 (id=e13cf6429a38bda6, meta=sidecar_txt)
