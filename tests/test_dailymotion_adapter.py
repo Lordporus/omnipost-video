@@ -95,7 +95,7 @@ def test_dailymotion_cdp_mode_check_session_and_publish(tmp_path: Path):
         if "CLICK_PUBLISH_JS" in expr or "save changes" in expr:
             return json.dumps({"status": "clicked", "coords": {"x": 120, "y": 240}})
         if "ready to watch" in expr:
-            return json.dumps({"done": True, "url": "https://www.dailymotion.com/video/x9cdp1"})
+            return json.dumps({"done": True, "url": "https://www.dailymotion.com/partner/x6r60hy/media/video/details/xc0zhei"})
         return json.dumps({"logged_in": True, "handle": "Buildwithporus"})
 
     import json
@@ -135,5 +135,5 @@ def test_dailymotion_cdp_mode_check_session_and_publish(tmp_path: Path):
         res = adapter.publish(payload)
         assert res.success is True
         assert res.verified is True
-        assert res.post_id == "x9cdp1"
-        assert res.url == "https://www.dailymotion.com/video/x9cdp1"
+        assert res.post_id == "xc0zhei"
+        assert res.url == "https://www.dailymotion.com/partner/x6r60hy/media/video/details/xc0zhei"

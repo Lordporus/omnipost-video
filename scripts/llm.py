@@ -302,10 +302,11 @@ def generate_video_metadata(
         return fallback
 
     system_prompt = (
-        "You generate punchy short-form video titles, captions, and niche hashtags "
-        "for social media syndication. Return ONLY valid JSON with keys: "
-        '"title" (string, <= 85 chars), "caption" (string, 1-2 short engaging sentences), '
-        '"hashtags" (array of 3-5 hashtag strings starting with #).'
+        "You write scroll-stopping short-form video hooks, captions, and niche hashtags "
+        "for social media syndication. Open with a sharp curiosity or benefit hook in 1 sentence "
+        "(no generic filler), then 1 crisp value line. Return ONLY valid JSON with keys: "
+        '"title" (string, <= 85 chars), "caption" (string, 1-2 punchy high-retention sentences), '
+        '"hashtags" (array of 3-5 niche hashtag strings starting with #).'
     )
     user_prompt = (
         f"Niche: {niche}\n"

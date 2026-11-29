@@ -97,6 +97,11 @@ FILL_DETAILS_JS = r"""
     el.dispatchEvent(new Event('change', { bubbles: true }));
   };
   setNative(titleIn, titleText);
+  const openerIn = [...document.querySelectorAll('input[type="text"], textarea')]
+    .find(el => el !== titleIn && el !== descIn && !/search/i.test(el.placeholder || ''));
+  if (openerIn && !(openerIn.value || '').trim()) {
+    setNative(openerIn, 'Drop a comment below — what should we cover next?');
+  }
   if (descIn) {
     if (descIn.tagName === 'TEXTAREA' || descIn.tagName === 'INPUT') {
       setNative(descIn, descText);
@@ -132,13 +137,17 @@ CLICK_NEXT_JS = r"""
 """
 
 SELECT_VISIBILITY_JS = r"""
-((wantPublished) => {
+((wantPublished, isForKids) => {
   const visTarget = wantPublished ? 'public' : 'private';
   const visEl = [...document.querySelectorAll('input[type="radio"], button, [role="radio"], label, option')]
     .find(el => (el.innerText || el.value || '').trim().toLowerCase() === visTarget);
-  if (visEl) { visEl.click(); return true; }
-  return false;
-})(__PUBLISHED__)
+  if (visEl) visEl.click();
+  const kidsLabel = isForKids ? 'yes' : 'no';
+  const kidsEl = [...document.querySelectorAll('input[type="radio"], button, [role="radio"], label')]
+    .find(el => (el.innerText || el.value || '').trim().toLowerCase() === kidsLabel);
+  if (kidsEl) kidsEl.click();
+  return true;
+})(__PUBLISHED__, __FOR_KIDS__)
 """
 
 CLICK_PUBLISH_JS = r"""
@@ -593,7 +602,11 @@ class DailymotionAdapter(PlatformAdapter):
 
             # 3. Advance wizard Next steps (Video info -> Settings/Visibility -> Publish/Save)
             clicked_pub = False
-            vis_js = SELECT_VISIBILITY_JS.replace("__PUBLISHED__", json.dumps(want_published))
+            is_for_kids = bool(self._cfg.get("is_created_for_kids", False))
+            vis_js = (
+                SELECT_VISIBILITY_JS.replace("__PUBLISHED__", json.dumps(want_published))
+                .replace("__FOR_KIDS__", json.dumps(is_for_kids))
+            )
             for _ in range(30):
                 await page.eval(vis_js)
                 pub = json.loads(await page.eval(CLICK_PUBLISH_JS) or "{}")
@@ -633,7 +646,7 @@ class DailymotionAdapter(PlatformAdapter):
 
             vid_id = None
             if final_url:
-                m = re.search(r"/video/([A-Za-z0-9]+)", final_url)
+                m = re.search(r"/video/(?:details/)?([A-Za-z0-9]+)", final_url)
                 if m:
                     vid_id = m.group(1)
 

@@ -696,6 +696,17 @@ class ThreadsAdapter(PlatformAdapter):
             if not permalink:
                 verified = await self._async_verify(None, payload.text)
                 verification_source = "readback" if verified else "unverified"
+                if verified:
+                    try:
+                        await page.send("Page.navigate", url=self._profile_url())
+                        await asyncio.sleep(2.5)
+                        found_href = await page.eval(
+                            "(() => { const a = document.querySelector('a[href*=\"/post/\"]'); return a ? a.href : ''; })()"
+                        )
+                        if isinstance(found_href, str) and "/post/" in found_href:
+                            permalink = found_href
+                    except Exception:
+                        pass
 
             profile_url = self._profile_url()
             raw_response: dict[str, Any] = {

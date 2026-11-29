@@ -53,3 +53,9 @@
 - Zero-friction 1-line installers (`install.ps1`, `install.sh`) and portable ZIP-extract wrappers (`omnipost.bat`, `omnipost.sh`)
 - Persistent interactive `omnipost>` REPL shell with ASCII banner, live status dashboard, numbered shortcuts, and 1-liner subcommands (`scripts/cli.py`)
 - Updated `README.md` with 1-line GitHub install & ZIP quickstart
+
+### Phase 10: Live CDP Audit Fixes, Public Go-Live & Platform Polish — **COMPLETE**
+- Switched YouTube Shorts (`public`), Dailymotion (`published: true`), and Facebook (`Creative studio` Page) to Public production defaults
+- Fixed Instagram blank-caption hydration race (`Loading...` wait + CDP `Input.insertText` + length check)
+- Finalized Dailymotion Studio CDP (`Conversation opener`, `Created for kids: No`, `post_id` `/video/details/<id>` regex)
+- Upgraded Gemini hook prompt + added Threads & Facebook post URL readback

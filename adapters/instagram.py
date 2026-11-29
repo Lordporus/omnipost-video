@@ -375,8 +375,16 @@ class InstagramAdapter(PlatformAdapter):
                     )
                 await asyncio.sleep(1.2)
 
-            # 5. Focus caption box and type text + CTA
-            foc = json.loads(await page.eval(FOCUS_CAPTION_JS) or "{}")
+            # 5. Wait for caption box hydration (past Loading... glimmer) & insert text + CTA
+            foc: dict[str, Any] = {}
+            for _ in range(15):
+                is_loading = await page.eval(
+                    "Boolean(document.querySelector('div[role=\"dialog\"] [data-visualcompletion=\"loading-state\"]'))"
+                )
+                foc = json.loads(await page.eval(FOCUS_CAPTION_JS) or "{}")
+                if foc.get("status") == "focused" and not is_loading:
+                    break
+                await asyncio.sleep(1.0)
             if foc.get("status") != "focused":
                 arts = await capture_failure_artifacts(page, "instagram")
                 raise SelectorError(
@@ -387,8 +395,19 @@ class InstagramAdapter(PlatformAdapter):
                 )
             if foc.get("coords"):
                 await browser.human_move_and_click(page, foc["coords"]["x"], foc["coords"]["y"])
-            await browser.human_type(page, payload.text[: self.capabilities.max_characters])
+            caption_text = payload.text[: self.capabilities.max_characters]
+            await page.send("Input.insertText", text=caption_text)
             await asyncio.sleep(0.8)
+            raw_cap_len = await page.eval(
+                "(() => { const d = document.querySelector('div[role=\"dialog\"]') || document; const e = d.querySelector('div[aria-label*=\"Write a caption\" i][contenteditable=\"true\"], textarea[aria-label*=\"Write a caption\" i], div[role=\"textbox\"][contenteditable=\"true\"], div[contenteditable=\"true\"]'); return e ? String((e.innerText || e.textContent || e.value || '').trim().length) : '0'; })()"
+            )
+            try:
+                cap_len = int(raw_cap_len or "0")
+            except (TypeError, ValueError):
+                cap_len = 1
+            if caption_text.strip() and cap_len == 0:
+                await browser.human_type(page, caption_text)
+                await asyncio.sleep(0.6)
 
             # 6. Click Share
             share = json.loads(await page.eval(CLICK_SHARE_JS) or "{}")

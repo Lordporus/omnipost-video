@@ -376,6 +376,16 @@ class FacebookAdapter(PlatformAdapter):
                     artifacts=arts,
                 )
 
+            if not final_url:
+                try:
+                    found_reel = await page.eval(
+                        "(() => { const a = document.querySelector('a[href*=\"/reel/\"]'); return a ? a.href : ''; })()"
+                    )
+                    if isinstance(found_reel, str) and "/reel/" in found_reel:
+                        final_url = found_reel
+                except Exception:
+                    pass
+
             mode = "page" if self._page_name else "profile"
             return PublishResult(
                 platform="facebook",
