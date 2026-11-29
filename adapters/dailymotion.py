@@ -5,7 +5,10 @@ monthly API fees and zero browser overhead.
 """
 from __future__ import annotations
 
+import asyncio
+import json
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -14,17 +17,130 @@ import requests
 from adapters.base import (
     VIDEO_EXTENSIONS,
     AdapterError,
+    ComposerOpenError,
     MediaContractError,
     PlatformAdapter,
     PlatformCapabilities,
     PublishPayload,
     PublishResult,
+    SelectorError,
+    capture_failure_artifacts,
 )
-from scripts import settings
+from scripts import browser, settings
+from scripts.browser import CDPError, Session
 
 DAILYMOTION_API_BASE = "https://api.dailymotion.com"
+DM_STUDIO_URL = "https://www.dailymotion.com/partner/media/video"
+DM_STUDIO_UPLOAD_URL = "https://www.dailymotion.com/partner/media/video?upload=true"
 DEFAULT_TIMEOUT = 30.0
 UPLOAD_TIMEOUT = 300.0
+
+STEALTH_JS = r"""
+(() => {
+  try {
+    Object.defineProperty(navigator, 'webdriver', { get: () => false, configurable: true });
+  } catch (e) {}
+  try {
+    window.addEventListener('beforeunload', (e) => {
+      e.stopImmediatePropagation();
+      delete e['returnValue'];
+    }, true);
+    Object.defineProperty(window, 'onbeforeunload', { get: () => null, set: () => {}, configurable: true });
+  } catch (e) {}
+  window.chrome = window.chrome || { runtime: {} };
+})()
+"""
+
+CHECK_SESSION_JS = r"""
+(() => {
+  const url = location.href;
+  const signIn = url.includes('/sign-in') || !!document.querySelector('input[type="password"]');
+  const userLink = [...document.querySelectorAll('a[href*="/user/"]')].find(a => !a.href.includes('/settings/'));
+  const uploadBtn = [...document.querySelectorAll('button, a[role="button"]')].find(b => /upload|add video/i.test((b.innerText || '').trim()));
+  let handle = null;
+  if (userLink) {
+    const m = (userLink.getAttribute('href') || '').match(/\/user\/([^/?#]+)/);
+    handle = (userLink.innerText || '').trim() || (m ? m[1] : null);
+  }
+  const logged_in = !signIn && (!!userLink || !!uploadBtn);
+  return JSON.stringify({ logged_in, handle, url });
+})()
+"""
+
+OPEN_UPLOAD_MENU_JS = r"""
+(() => {
+  if (document.querySelector('input[type="file"]')) return 'file_input_ready';
+  const upItem = [...document.querySelectorAll('button, a, [role="menuitem"]')]
+    .find(el => /^upload video$/i.test((el.innerText || '').trim()));
+  if (upItem) { upItem.click(); return 'clicked_upload_video'; }
+  const upBtn = [...document.querySelectorAll('button, a[role="button"]')]
+    .find(el => /^(upload|add video)$/i.test((el.innerText || '').trim()));
+  if (upBtn) { upBtn.click(); return 'clicked_upload'; }
+  return 'not_found';
+})()
+"""
+
+FILL_DETAILS_JS = r"""
+((titleText, descText, wantPublished) => {
+  const titleIn = document.querySelector('input[name="title"], input[placeholder*="title" i], input[aria-label*="title" i]')
+    || [...document.querySelectorAll('input[type="text"]')].find(i => !/search/i.test(i.placeholder || ''));
+  const descIn = document.querySelector('textarea[name="description"], textarea[placeholder*="description" i], textarea, div[contenteditable="true"]');
+  if (!titleIn) return JSON.stringify({ ready: false });
+
+  const setNative = (el, val) => {
+    el.focus();
+    const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    const desc = Object.getOwnPropertyDescriptor(proto, 'value');
+    if (desc && desc.set) desc.set.call(el, val);
+    else el.value = val;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  setNative(titleIn, titleText);
+  if (descIn) {
+    if (descIn.tagName === 'TEXTAREA' || descIn.tagName === 'INPUT') {
+      setNative(descIn, descText);
+    } else {
+      descIn.focus();
+      descIn.textContent = descText;
+      descIn.dispatchEvent(new InputEvent('input', { bubbles: true, data: descText, inputType: 'insertText' }));
+    }
+  }
+  const visTarget = wantPublished ? 'public' : 'private';
+  const visEl = [...document.querySelectorAll('input[type="radio"], button, [role="radio"], label, option')]
+    .find(el => (el.innerText || el.value || '').trim().toLowerCase() === visTarget);
+  if (visEl) visEl.click();
+  return JSON.stringify({ ready: true, has_desc: !!descIn });
+})(__TITLE_TEXT__, __DESC_TEXT__, __PUBLISHED__)
+"""
+
+CLICK_PUBLISH_JS = r"""
+(() => {
+  const btn = [...document.querySelectorAll('button, div[role="button"]')]
+    .find(b => {
+      const txt = (b.innerText || '').trim().toLowerCase();
+      return !b.disabled && b.getAttribute('aria-disabled') !== 'true'
+        && (txt === 'publish' || txt === 'save' || txt === 'save changes' || txt === 'done');
+    });
+  if (!btn) return JSON.stringify({ status: 'not_found' });
+  const r = btn.getBoundingClientRect();
+  btn.click();
+  return JSON.stringify({
+    status: 'clicked',
+    coords: r.width ? { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } : null
+  });
+})()
+"""
+
+UPLOAD_CONFIRMED_JS = r"""
+(() => {
+  const txt = document.body ? (document.body.innerText || '') : '';
+  const vidLink = document.querySelector('a[href*="/video/"]');
+  const uploading = /uploading|%\s*uploaded/i.test(txt);
+  const done = /video published|successfully|saved|ready to watch|private/i.test(txt) && !uploading;
+  return JSON.stringify({ done, url: vidLink ? vidLink.href : null });
+})()
+"""
 
 
 def _read_env_fallback() -> dict[str, str]:
@@ -124,8 +240,68 @@ class DailymotionAdapter(PlatformAdapter):
             )
         return str(token)
 
+    def _has_api_credentials(self) -> bool:
+        creds = self._load_credentials()
+        return all(bool(v) for v in creds.values())
+
+    async def _open_stealth(self, url: str) -> Session:
+        ws = await browser.open_page(url)
+        sess = Session(ws)
+        page = await sess.__aenter__()
+        await page.send("Page.enable")
+        await page.send("Runtime.enable")
+        await page.send("Page.addScriptToEvaluateOnNewDocument", source=STEALTH_JS)
+        await page.send("Page.navigate", url=url)
+        return page
+
+    async def _async_check_session_cdp(self) -> dict[str, Any]:
+        browser.ensure_chrome()
+        page = await self._open_stealth(DM_STUDIO_URL)
+        try:
+            await browser.settle_page(page, 4.0)
+            for _ in range(16):
+                try:
+                    data = json.loads(await page.eval(CHECK_SESSION_JS) or "{}")
+                    if data.get("logged_in"):
+                        return {
+                            "ok": True,
+                            "platform": "dailymotion",
+                            "handle": data.get("handle") or "dailymotion_studio",
+                            "mode": "cdp",
+                            "error": None,
+                        }
+                except (CDPError, OSError, asyncio.TimeoutError, ValueError):
+                    pass
+                await asyncio.sleep(0.5)
+            return {
+                "ok": False,
+                "platform": "dailymotion",
+                "handle": None,
+                "mode": "cdp",
+                "error": "Not logged in to Dailymotion Studio in automation browser",
+            }
+        finally:
+            await page.__aexit__(None, None, None)
+
     def check_session(self) -> dict[str, Any]:
-        """Verify Dailymotion API credentials and active channel handle."""
+        """Verify Dailymotion session via API (if configured) or Chrome CDP Dailymotion Studio."""
+        if not self._has_api_credentials():
+            try:
+                return asyncio.run(self._async_check_session_cdp())
+            except Exception as exc:
+                return {"ok": False, "platform": "dailymotion", "handle": None, "mode": "cdp", "error": str(exc)}
+        if not self._has_api_credentials():
+            try:
+                return asyncio.run(self._async_publish_cdp(payload, video_path))
+            except AdapterError:
+                raise
+            except Exception as exc:
+                return PublishResult(
+                    platform="dailymotion",
+                    success=False,
+                    error=f"{type(exc).__name__}: {exc}",
+                )
+
         try:
             token = self._get_access_token()
             resp = requests.get(
@@ -179,6 +355,18 @@ class DailymotionAdapter(PlatformAdapter):
                 platform="dailymotion",
                 stage="media_contract",
             )
+
+        if not self._has_api_credentials():
+            try:
+                return asyncio.run(self._async_publish_cdp(payload, video_path))
+            except AdapterError:
+                raise
+            except Exception as exc:
+                return PublishResult(
+                    platform="dailymotion",
+                    success=False,
+                    error=f"{type(exc).__name__}: {exc}",
+                )
 
         try:
             token = self._get_access_token()
@@ -291,6 +479,18 @@ class DailymotionAdapter(PlatformAdapter):
         """Verify video record exists via Dailymotion API."""
         if not post_id:
             return False
+        if not self._has_api_credentials():
+            try:
+                return asyncio.run(self._async_publish_cdp(payload, video_path))
+            except AdapterError:
+                raise
+            except Exception as exc:
+                return PublishResult(
+                    platform="dailymotion",
+                    success=False,
+                    error=f"{type(exc).__name__}: {exc}",
+                )
+
         try:
             token = self._get_access_token()
             resp = requests.get(
@@ -305,3 +505,110 @@ class DailymotionAdapter(PlatformAdapter):
             return data.get("id") == post_id and data.get("status") not in ("deleted", "rejected")
         except Exception:
             return False
+
+    async def _async_publish_cdp(self, payload: PublishPayload, video_path: Path) -> PublishResult:
+        browser.ensure_chrome()
+        page = await self._open_stealth(DM_STUDIO_UPLOAD_URL)
+        try:
+            await browser.settle_page(page, 4.0)
+
+            # 1. Ensure upload modal is open & attach .mp4 via DOM.setFileInputFiles
+            attached = False
+            file_arg = browser.browser_file_path(video_path)
+            for _ in range(25):
+                await page.eval(OPEN_UPLOAD_MENU_JS)
+                doc = await page.send("DOM.getDocument", depth=-1)
+                root_id = (doc.get("root") or {}).get("nodeId", 0)
+                if root_id:
+                    inp = await page.send("DOM.querySelector", nodeId=root_id, selector='input[type="file"]')
+                    if inp.get("nodeId"):
+                        await page.send("DOM.setFileInputFiles", files=[file_arg], nodeId=inp["nodeId"])
+                        attached = True
+                        break
+                await asyncio.sleep(0.8)
+
+            if not attached:
+                arts = await capture_failure_artifacts(page, "dailymotion")
+                raise ComposerOpenError(
+                    "Dailymotion Studio file input not found",
+                    platform="dailymotion",
+                    stage="composer_open",
+                    artifacts=arts,
+                )
+
+            # 2. Wait for metadata form and populate Title + Description + Visibility
+            meta = payload.extra_metadata or {}
+            title = str(meta.get("title") or video_path.stem).strip()[:255]
+            desc = payload.text[: self.capabilities.max_characters]
+            want_published = bool(self._cfg.get("published", True))
+            fill_js = (
+                FILL_DETAILS_JS.replace("__TITLE_TEXT__", json.dumps(title))
+                .replace("__DESC_TEXT__", json.dumps(desc))
+                .replace("__PUBLISHED__", json.dumps(want_published))
+            )
+
+            filled = False
+            for _ in range(45):
+                await asyncio.sleep(1.0)
+                st = json.loads(await page.eval(fill_js) or "{}")
+                if st.get("ready"):
+                    filled = True
+                    break
+
+            if not filled:
+                arts = await capture_failure_artifacts(page, "dailymotion")
+                raise SelectorError(
+                    "Dailymotion Studio upload details form did not appear",
+                    platform="dailymotion",
+                    stage="fill_details",
+                    artifacts=arts,
+                )
+
+            # 3. Click Publish / Save
+            clicked_pub = False
+            for _ in range(30):
+                pub = json.loads(await page.eval(CLICK_PUBLISH_JS) or "{}")
+                if pub.get("status") == "clicked":
+                    if pub.get("coords"):
+                        await browser.human_move_and_click(page, pub["coords"]["x"], pub["coords"]["y"])
+                    clicked_pub = True
+                    break
+                await asyncio.sleep(1.0)
+
+            if not clicked_pub:
+                arts = await capture_failure_artifacts(page, "dailymotion")
+                raise SelectorError(
+                    "Dailymotion Studio Publish/Save button not found or disabled",
+                    platform="dailymotion",
+                    stage="submit",
+                    artifacts=arts,
+                )
+
+            # 4. Wait for upload/save confirmation
+            final_url: str | None = None
+            verified = False
+            for _ in range(90):
+                await asyncio.sleep(1.0)
+                conf = json.loads(await page.eval(UPLOAD_CONFIRMED_JS) or "{}")
+                if conf.get("url"):
+                    final_url = conf["url"]
+                if conf.get("done"):
+                    verified = bool(final_url)
+                    break
+
+            vid_id = None
+            if final_url:
+                m = re.search(r"/video/([A-Za-z0-9]+)", final_url)
+                if m:
+                    vid_id = m.group(1)
+
+            return PublishResult(
+                platform="dailymotion",
+                success=True,
+                post_id=vid_id,
+                url=final_url,
+                verified=verified,
+                raw_response={"mode": "cdp", "published": want_published},
+            )
+        finally:
+            await page.__aexit__(None, None, None)

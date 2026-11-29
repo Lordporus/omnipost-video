@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -81,3 +81,59 @@ def test_dailymotion_fails_closed_when_video_missing(tmp_path: Path):
     )
     with pytest.raises(MediaContractError):
         adapter.publish(payload)
+
+
+def test_dailymotion_cdp_mode_check_session_and_publish(tmp_path: Path):
+    mp4 = tmp_path / "dm_cdp.mp4"
+    mp4.write_bytes(b"fake-dm-mp4")
+
+    async def fake_eval(expr: str):
+        if "OPEN_UPLOAD_MENU_JS" in expr or "file_input_ready" in expr:
+            return "file_input_ready"
+        if "__TITLE_TEXT__" in expr or "setNative" in expr:
+            return json.dumps({"ready": True, "has_desc": True})
+        if "CLICK_PUBLISH_JS" in expr or "save changes" in expr:
+            return json.dumps({"status": "clicked", "coords": {"x": 120, "y": 240}})
+        if "ready to watch" in expr:
+            return json.dumps({"done": True, "url": "https://www.dailymotion.com/video/x9cdp1"})
+        return json.dumps({"logged_in": True, "handle": "Buildwithporus"})
+
+    import json
+    fake_page = MagicMock()
+    fake_page.eval = AsyncMock(side_effect=fake_eval)
+
+    async def fake_send(method: str, **_kwargs):
+        if method == "DOM.getDocument":
+            return {"root": {"nodeId": 1}}
+        if method == "DOM.querySelector":
+            return {"nodeId": 99}
+        return {}
+
+    fake_page.send = AsyncMock(side_effect=fake_send)
+    fake_page.__aexit__ = AsyncMock(return_value=None)
+
+    adapter = DailymotionAdapter()
+    payload = PublishPayload(
+        text="DM CDP caption",
+        media_paths=[mp4],
+        media_type="video",
+        extra_metadata={"title": "DM CDP Title"},
+    )
+
+    with patch.object(adapter, "_has_api_credentials", return_value=False), patch(
+        "scripts.browser.ensure_chrome", return_value=True
+    ), patch("scripts.browser.settle_page", new=AsyncMock(return_value=None)), patch(
+        "scripts.browser.human_move_and_click", new=AsyncMock(return_value=None)
+    ), patch("asyncio.sleep", new=AsyncMock(return_value=None)), patch.object(
+        adapter, "_open_stealth", new=AsyncMock(return_value=fake_page)
+    ):
+        sess = adapter.check_session()
+        assert sess["ok"] is True
+        assert sess["mode"] == "cdp"
+        assert sess["handle"] == "Buildwithporus"
+
+        res = adapter.publish(payload)
+        assert res.success is True
+        assert res.verified is True
+        assert res.post_id == "x9cdp1"
+        assert res.url == "https://www.dailymotion.com/video/x9cdp1"

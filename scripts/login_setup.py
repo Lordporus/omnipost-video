@@ -41,6 +41,7 @@ CDP_LOGIN_URLS: dict[str, str] = {
     "instagram": "https://www.instagram.com/accounts/login/",
     "youtube_studio": "https://studio.youtube.com/",
     "facebook": "https://www.facebook.com/",
+    "dailymotion": "https://www.dailymotion.com/partner",
 }
 
 
