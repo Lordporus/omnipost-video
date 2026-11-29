@@ -267,9 +267,10 @@ def scan_local_videos(
     source_map = source_map or {}
 
     for candidate in sorted(local_dir.iterdir(), key=lambda p: p.name.lower()):
-        if not _is_stable_video_file(candidate, exts, stable_sec):
-            continue
         drive_id = source_map.get(candidate.name)
+        eff_stable = 0 if drive_id else stable_sec
+        if not _is_stable_video_file(candidate, exts, eff_stable):
+            continue
         vid = compute_video_id(candidate, drive_file_id=drive_id)
         meta = resolve_video_metadata(candidate, cfg=c)
         record = {

@@ -89,7 +89,9 @@ def test_sidecar_txt_and_llm_fallback(tmp_path: Path):
     # No sidecar -> LLM fallback -> deterministic fallback when no API key is set
     mp4_bare = tmp_path / "best_ai_gadget_2026.mp4"
     mp4_bare.write_bytes(b"mp4")
-    with patch.dict("os.environ", {"GEMINI_API_KEY": "", "OPENAI_API_KEY": ""}, clear=False):
+    with patch.dict("os.environ", {"GEMINI_API_KEY": "", "OPENAI_API_KEY": ""}, clear=False), patch(
+        "scripts.llm._read_env_fallback", return_value={}
+    ):
         meta_bare = video_watcher.resolve_video_metadata(mp4_bare, cfg=cfg)
     assert meta_bare["source"] == "deterministic_fallback"
     assert "Best Ai Gadget 2026" in meta_bare["title"]
