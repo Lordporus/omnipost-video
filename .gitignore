@@ -4,6 +4,8 @@ state.json
 state.json.bak
 state.json.next
 state.json.lock
+*.lock
+*.egg-info/
 state.json.corrupt.*
 .tick
 .login_portal.json
