@@ -114,6 +114,33 @@ FILL_DETAILS_JS = r"""
 })(__TITLE_TEXT__, __DESC_TEXT__, __PUBLISHED__)
 """
 
+CLICK_NEXT_JS = r"""
+(() => {
+  const btn = [...document.querySelectorAll('button, div[role="button"]')]
+    .find(b => {
+      const txt = (b.innerText || '').trim().toLowerCase();
+      return !b.disabled && b.getAttribute('aria-disabled') !== 'true' && txt === 'next';
+    });
+  if (!btn) return JSON.stringify({ status: 'not_found' });
+  const r = btn.getBoundingClientRect();
+  btn.click();
+  return JSON.stringify({
+    status: 'clicked',
+    coords: r.width ? { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } : null
+  });
+})()
+"""
+
+SELECT_VISIBILITY_JS = r"""
+((wantPublished) => {
+  const visTarget = wantPublished ? 'public' : 'private';
+  const visEl = [...document.querySelectorAll('input[type="radio"], button, [role="radio"], label, option')]
+    .find(el => (el.innerText || el.value || '').trim().toLowerCase() === visTarget);
+  if (visEl) { visEl.click(); return true; }
+  return false;
+})(__PUBLISHED__)
+"""
+
 CLICK_PUBLISH_JS = r"""
 (() => {
   const btn = [...document.querySelectorAll('button, div[role="button"]')]
@@ -564,15 +591,23 @@ class DailymotionAdapter(PlatformAdapter):
                     artifacts=arts,
                 )
 
-            # 3. Click Publish / Save
+            # 3. Advance wizard Next steps (Video info -> Settings/Visibility -> Publish/Save)
             clicked_pub = False
+            vis_js = SELECT_VISIBILITY_JS.replace("__PUBLISHED__", json.dumps(want_published))
             for _ in range(30):
+                await page.eval(vis_js)
                 pub = json.loads(await page.eval(CLICK_PUBLISH_JS) or "{}")
                 if pub.get("status") == "clicked":
                     if pub.get("coords"):
                         await browser.human_move_and_click(page, pub["coords"]["x"], pub["coords"]["y"])
                     clicked_pub = True
                     break
+                nxt = json.loads(await page.eval(CLICK_NEXT_JS) or "{}")
+                if nxt.get("status") == "clicked":
+                    if nxt.get("coords"):
+                        await browser.human_move_and_click(page, nxt["coords"]["x"], nxt["coords"]["y"])
+                    await asyncio.sleep(1.5)
+                    continue
                 await asyncio.sleep(1.0)
 
             if not clicked_pub:
